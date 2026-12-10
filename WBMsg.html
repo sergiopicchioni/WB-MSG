@@ -159,6 +159,9 @@
 
   <script>
     const CONFIG = {
+      defaultMode: 'gist',
+      defaultGistId: '0f70930c3a2c3b3d8e9c36104868bdd1',
+      defaultGistFile: 'messages.json',
       genesysClientId: '3f58b8d4-f9e5-4107-a51b-84f8cc913af3',
       genesysRegion: 'mypurecloud.ie',
       genesysRedirectUri: window.location.origin + window.location.pathname,
@@ -170,7 +173,7 @@
       defaultFontScale: 'xl',
       defaultTextAlign: 'center',
       defaultVerticalAlign: 'center',
-      defaultRefreshSeconds: 30,
+      defaultRefreshSeconds: 60,
       defaultWhenInactive: 'blank',
       defaultWhenExpired: 'blank',
       oauthScope: 'architect',
@@ -188,7 +191,8 @@
       storageAvailable: false,
       authInProgress: false,
       hasRenderedMessage: false,
-      consecutiveErrors: 0
+      consecutiveErrors: 0,
+      rateLimitInfo: null
     };
 
     const el = {
@@ -214,7 +218,15 @@
     }
 
     function getQueryParams() {
+      const source = getParamInsensitive('source', 'sourceUrl', 'sourceurl');
+      const explicitMode = getParamInsensitive('mode');
+      const mode = explicitMode ? explicitMode.toLowerCase() : (source ? 'source' : CONFIG.defaultMode);
+
       return {
+        mode,
+        source,
+        gistId: getParamInsensitive('gistId', 'gistid') || CONFIG.defaultGistId,
+        gistFile: getParamInsensitive('gistFile', 'gistfile') || CONFIG.defaultGistFile,
         datatableId: getParamInsensitive('datatableId', 'datatableid') || CONFIG.datatableId,
         rowId: getParamInsensitive('rowId', 'rowid', 'id') || CONFIG.defaultRowId,
         theme: getParamInsensitive('theme'),
@@ -391,7 +403,8 @@
 
       state.hasRenderedMessage = true;
       const stamp = state.lastSuccessfulFetch ? new Date(state.lastSuccessfulFetch).toLocaleTimeString('it-IT') : 'n/d';
-      setStatus('OK · last refresh ' + stamp + ' · next ' + cfg.refreshSeconds + 's');
+      const rl = state.rateLimitInfo ? ' · API ' + state.rateLimitInfo : '';
+      setStatus('OK · last refresh ' + stamp + ' · next ' + cfg.refreshSeconds + 's' + rl);
     }
 
     function generateRandomToken(byteLength = 32) {
@@ -592,7 +605,93 @@
         const txt = await res.text();
         throw new Error('Errore API ' + res.status + ': ' + txt.slice(0, 200));
       }
+      state.rateLimitInfo = null;
       return res.json();
+    }
+
+    function pickRowFromPayload(payload, rowId) {
+      if (!payload || typeof payload !== 'object') {
+        const err = new Error('JSON sorgente non valido');
+        err.fatalConfig = true;
+        throw err;
+      }
+
+      const matched = findKeyInsensitive(payload, rowId);
+      if (matched && typeof matched === 'object') {
+        return matched;
+      }
+
+      if (findKeyInsensitive(payload, 'text') !== undefined || findKeyInsensitive(payload, 'active') !== undefined) {
+        return payload;
+      }
+
+      const err = new Error('Riga "' + rowId + '" non trovata nel JSON');
+      err.fatalConfig = true;
+      throw err;
+    }
+
+    async function fetchRowFromGist(gistId, gistFile, rowId) {
+      const url = 'https://api.github.com/gists/' + encodeURIComponent(gistId) + '?_ts=' + Date.now();
+      const res = await fetchWithTimeout(url, {
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+
+      const rem = res.headers.get('X-RateLimit-Remaining');
+      const lim = res.headers.get('X-RateLimit-Limit');
+      state.rateLimitInfo = (rem !== null && lim !== null) ? (rem + '/' + lim) : null;
+
+      if (res.status === 404) {
+        const err = new Error('Gist non trovato (' + gistId + ')');
+        err.fatalConfig = true;
+        throw err;
+      }
+      if ((res.status === 403 || res.status === 429) && rem === '0') {
+        throw new Error('Rate limit GitHub API esaurito (60 req/h)');
+      }
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error('Errore Gist API ' + res.status + ': ' + txt.slice(0, 200));
+      }
+
+      const gist = await res.json();
+      const files = gist && gist.files ? gist.files : {};
+      let fileObj = findKeyInsensitive(files, gistFile);
+      if (!fileObj) {
+        const firstJsonKey = Object.keys(files).find((k) => k.toLowerCase().endsWith('.json'));
+        if (firstJsonKey) fileObj = files[firstJsonKey];
+      }
+      if (!fileObj || typeof fileObj.content !== 'string') {
+        const err = new Error('File "' + gistFile + '" non trovato nel Gist');
+        err.fatalConfig = true;
+        throw err;
+      }
+
+      let parsed;
+      try {
+        parsed = JSON.parse(fileObj.content);
+      } catch (e) {
+        const err = new Error('JSON non valido in ' + gistFile + ': ' + e.message);
+        err.fatalConfig = true;
+        throw err;
+      }
+      return pickRowFromPayload(parsed, rowId);
+    }
+
+    async function fetchRowFromSource(sourceUrl, rowId) {
+      const u = new URL(sourceUrl, window.location.href);
+      u.searchParams.set('_ts', String(Date.now()));
+      const res = await fetchWithTimeout(u.toString(), {
+        cache: 'no-store',
+        headers: { 'Accept': 'application/json' }
+      });
+
+      if (!res.ok) {
+        throw new Error('Errore lettura sorgente ' + res.status);
+      }
+      state.rateLimitInfo = null;
+      const parsed = await res.json();
+      return pickRowFromPayload(parsed, rowId);
     }
 
     function mergeConfigFromRow(row) {
@@ -625,22 +724,34 @@
 
     async function run() {
       const params = getQueryParams();
-      const datatableId = params.datatableId;
       const rowId = params.rowId;
 
-      if (!datatableId) {
-        showFallback('datatableId mancante');
-        return;
-      }
       if (!rowId) {
         showFallback('rowId mancante');
         return;
       }
 
       try {
-        setStatus('Lettura Data Table row...');
-        const row = await fetchRow(datatableId, rowId);
-        if (!row) return; // Redirect OAuth avviato
+        let row = null;
+        if (params.mode === 'genesys') {
+          if (!params.datatableId) {
+            showFallback('datatableId mancante');
+            return;
+          }
+          setStatus('Lettura Data Table row...');
+          row = await fetchRow(params.datatableId, rowId);
+          if (!row) return; // Redirect OAuth avviato
+        } else if (params.mode === 'source' && params.source) {
+          setStatus('Lettura JSON sorgente...');
+          row = await fetchRowFromSource(params.source, rowId);
+        } else {
+          if (!params.gistId) {
+            showFallback('gistId mancante');
+            return;
+          }
+          setStatus('Lettura Gist...');
+          row = await fetchRowFromGist(params.gistId, params.gistFile, rowId);
+        }
 
         state.consecutiveErrors = 0;
         state.lastSuccessfulFetch = Date.now();
