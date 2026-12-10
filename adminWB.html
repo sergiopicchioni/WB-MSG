@@ -1,0 +1,1819 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genesys Wallboard · Data Table Admin</title>
+  <style>
+    :root {
+      --bg: #090e1a;
+      --surface: #111827;
+      --surface-2: #1a2436;
+      --surface-3: #223049;
+      --border: #2b3952;
+      --border-strong: #3b4d6e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #0ea5e9;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius: 12px;
+
+      /* Wallboard theme palette (matches WBMsg.html) */
+      --wb-dark-bg: #020617;    --wb-dark-text: #f8fafc;
+      --wb-light-bg: #f8fafc;   --wb-light-text: #0f172a;
+      --wb-info-bg: #0c4a6e;    --wb-info-text: #e0f2fe;
+      --wb-success-bg: #14532d; --wb-success-text: #ecfdf5;
+      --wb-warning-bg: #f59e0b; --wb-warning-text: #111827;
+      --wb-danger-bg: #7f1d1d;  --wb-danger-text: #fee2e2;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      color-scheme: dark;
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: rgba(17, 24, 39, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.18);
+    }
+    .brand-dot.online {
+      background: var(--success);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok {
+      color: #dcfce7;
+      background: rgba(34, 197, 94, 0.12);
+      border-color: rgba(34, 197, 94, 0.4);
+    }
+    .pill.dirty {
+      color: #fef3c7;
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Layout */
+    .shell {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 18px 20px 44px;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      gap: 18px;
+    }
+    @media (max-width: 980px) {
+      .shell { grid-template-columns: 1fr; }
+    }
+
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    /* Buttons */
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 8px 13px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+      background: var(--surface-3);
+    }
+    button:disabled { opacity: 0.48; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+    }
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-2);
+      border-color: var(--accent-2);
+    }
+    button.danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+    button.danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.25);
+      border-color: var(--danger);
+    }
+    button.sm { padding: 5px 9px; font-size: 12px; border-radius: 7px; }
+
+    /* Inputs */
+    label.field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    input[type="text"],
+    input[type="number"],
+    input[type="datetime-local"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+    }
+    textarea {
+      min-height: 98px;
+      resize: vertical;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .inline {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .inline > input, .inline > select { flex: 1; min-width: 0; }
+
+    /* Toggle Switch */
+    .switch-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      user-select: none;
+    }
+    .switch-meta strong { display: block; font-size: 13px; color: var(--text); }
+    .switch-meta span { font-size: 12px; color: var(--muted); }
+    .switch {
+      position: relative;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+    .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: #475569;
+      transition: background 0.2s ease;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #ffffff;
+      transition: transform 0.2s ease;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+    }
+    .switch input:checked + .slider { background: var(--success); }
+    .switch input:checked + .slider::before { transform: translateX(20px); }
+
+    /* Color Swatch Theme Selector */
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+      gap: 8px;
+    }
+    .theme-swatch {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .theme-swatch:hover { transform: translateY(-1px); border-color: var(--border-strong); }
+    .theme-swatch.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+    .swatch-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.22);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .swatch-label { font-size: 12px; font-weight: 700; text-transform: capitalize; }
+
+    /* Segmented Controls */
+    .segmented {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .seg-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+    }
+    .seg-btn:hover { background: var(--surface-2); color: var(--text); }
+    .seg-btn.active {
+      background: var(--accent);
+      color: #082f49;
+    }
+
+    /* Quick chips (dates & refresh) */
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .chip {
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Row list */
+    .row-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 360px;
+      overflow-y: auto;
+      margin: 8px 0 10px;
+    }
+    .row-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      text-align: left;
+      width: 100%;
+    }
+    .row-item.selected {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+    }
+    .row-meta { min-width: 0; flex: 1; }
+    .row-key {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .row-snippet {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mini-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      border: 1px solid rgba(255,255,255,0.25);
+      flex-shrink: 0;
+    }
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .status-dot.on { background: var(--success); }
+    .status-dot.off { background: #64748b; }
+
+    /* Alert */
+    .alert {
+      padding: 10px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .alert.ok { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.12); color: #dcfce7; }
+    .alert.err { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.14); color: #fecaca; }
+    .alert.warn { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.12); color: #fef3c7; }
+    .hidden { display: none !important; }
+
+    /* Live Preview */
+    .preview-frame {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      min-height: 210px;
+      max-height: 340px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      position: relative;
+    }
+    .wb-screen {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: var(--wb-bg, var(--wb-dark-bg));
+      color: var(--wb-text, var(--wb-dark-text));
+      position: relative;
+      font-family: Arial, Helvetica, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+    .wb-screen.top { align-items: flex-start; }
+    .wb-screen.bottom { align-items: flex-end; }
+    .wb-screen.left { justify-content: flex-start; text-align: left; }
+    .wb-screen.right { justify-content: flex-end; text-align: right; }
+    .wb-screen.center { justify-content: center; text-align: center; }
+
+    .theme-dark { --wb-bg: var(--wb-dark-bg); --wb-text: var(--wb-dark-text); }
+    .theme-light { --wb-bg: var(--wb-light-bg); --wb-text: var(--wb-light-text); }
+    .theme-info { --wb-bg: var(--wb-info-bg); --wb-text: var(--wb-info-text); }
+    .theme-success { --wb-bg: var(--wb-success-bg); --wb-text: var(--wb-success-text); }
+    .theme-warning { --wb-bg: var(--wb-warning-bg); --wb-text: var(--wb-warning-text); }
+    .theme-danger { --wb-bg: var(--wb-danger-bg); --wb-text: var(--wb-danger-text); }
+
+    .wb-wrap { width: 100%; max-height: 100%; overflow: hidden; }
+    .wb-msg {
+      font-weight: 700;
+      line-height: 1.1;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.18);
+    }
+    .font-s { font-size: 18px; }
+    .font-m { font-size: 25px; }
+    .font-l { font-size: 33px; }
+    .font-xl { font-size: 42px; }
+
+    .marquee {
+      white-space: nowrap;
+      display: inline-block;
+      min-width: 100%;
+      padding-left: 100%;
+      animation: marquee-left 16s linear infinite;
+    }
+    .blink-soft { animation: blink-soft 1.8s ease-in-out infinite; }
+    @keyframes marquee-left { 0% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+    @keyframes blink-soft { 0%, 100% { opacity: 1; } 50% { opacity: 0.38; } }
+
+    .wb-pill {
+      position: absolute;
+      left: 10px;
+      bottom: 8px;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(0, 0, 0, 0.36);
+      color: #f8fafc;
+      padding: 3px 8px;
+      border-radius: 5px;
+    }
+
+    details.conn-box summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+    .popup-splash {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div id="popupSplash" class="popup-splash hidden">
+    <div class="card" style="max-width:420px; width:100%;">
+      <h2 class="card-title" style="margin-bottom:10px;">Autenticazione Genesys Cloud</h2>
+      <p id="popupStatus" style="margin:0; color:var(--text);">Redirect verso Genesys Cloud in corso...</p>
+    </div>
+  </div>
+
+  <div id="appRoot">
+    <header class="topbar">
+      <div class="brand">
+        <span id="authDot" class="brand-dot"></span>
+        <h1 id="pageTitle">Genesys Wallboard · Data Table Admin</h1>
+        <span id="authBadge" class="pill">Non connesso</span>
+        <span id="dirtyBadge" class="pill hidden">Modifiche non salvate</span>
+      </div>
+      <div class="actions">
+        <button id="btnConnect" type="button">Connetti Genesys</button>
+        <button id="btnReload" type="button" disabled>Ricarica</button>
+        <button id="btnSaveRow" type="button" class="primary" disabled>Salva su Data Table</button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <!-- Sidebar -->
+      <aside class="stack">
+        <section class="card">
+          <details class="conn-box" open>
+            <summary>Connessione Genesys Cloud</summary>
+            <div class="stack" style="gap:10px; margin-top:12px;">
+              <label class="field">
+                Data Table ID
+                <input id="cfgDatatableId" type="text" value="b8b21f3a-7b88-4a90-9550-40bd6ea5eb3c" />
+              </label>
+              <label class="field">
+                OAuth Client ID (PKCE)
+                <input id="cfgClientId" type="text" value="3f58b8d4-f9e5-4107-a51b-84f8cc913af3" />
+              </label>
+              <label class="field">
+                Regione Genesys
+                <select id="cfgRegion">
+                  <option value="mypurecloud.ie">mypurecloud.ie (EU Ireland)</option>
+                  <option value="mypurecloud.de">mypurecloud.de (EU Frankfurt)</option>
+                  <option value="mypurecloud.com">mypurecloud.com (US East)</option>
+                  <option value="usw2.pure.cloud">usw2.pure.cloud (US West)</option>
+                  <option value="mypurecloud.co.uk">mypurecloud.co.uk (UK)</option>
+                  <option value="mypurecloud.com.au">mypurecloud.com.au (AU)</option>
+                  <option value="mypurecloud.jp">mypurecloud.jp (JP)</option>
+                </select>
+              </label>
+              <p class="hint">Usa il login via <strong>popup</strong> così funziona anche come Client Application dentro Genesys Cloud.</p>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Righe Data Table (<span id="rowCount">0</span>)</h2>
+            <button id="btnNewRowOpen" type="button" class="sm primary" disabled>+ Nuova</button>
+          </div>
+
+          <input id="rowSearch" type="text" placeholder="Filtra per key o testo..." />
+          <div id="rowList" class="row-list"></div>
+
+          <div id="newRowBox" class="stack hidden" style="gap:8px; padding-top:8px; border-top:1px solid var(--border);">
+            <label class="field">
+              Nuova Key (rowId)
+              <div class="inline">
+                <input id="newRowKey" type="text" placeholder="es. 4" />
+                <button id="btnCreateRow" type="button" class="sm primary">Crea</button>
+                <button id="btnCancelNewRow" type="button" class="sm">Annulla</button>
+              </div>
+            </label>
+          </div>
+
+          <div style="display:flex; gap:6px; margin-top:8px;">
+            <button id="btnDuplicateRow" type="button" class="sm" style="flex:1;" disabled>Duplica</button>
+            <button id="btnDeleteRow" type="button" class="sm danger" style="flex:1;" disabled>Elimina</button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Main Workspace -->
+      <section class="stack">
+        <div id="feedback" class="alert hidden"></div>
+
+        <!-- Preview -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Anteprima Live · Key <span id="previewKeyLabel">—</span></h2>
+            <span id="previewMeta" class="pill">—</span>
+          </div>
+          <div class="preview-frame">
+            <div id="previewScreen" class="wb-screen theme-dark center">
+              <div class="wb-wrap">
+                <div id="previewMsg" class="wb-msg font-xl">Connettiti a Genesys Cloud per caricare la Data Table</div>
+              </div>
+              <div id="previewPill" class="wb-pill">In attesa di connessione</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Editor Form -->
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Editor Riga · Key <span id="editorKeyLabel">—</span></h2>
+            <span id="charCounter" class="pill">0 caratteri</span>
+          </div>
+
+          <div class="stack" style="gap:16px;">
+            <label class="switch-card">
+              <div class="switch-meta">
+                <strong>Messaggio attivo (active)</strong>
+                <span>Se disattivato, il wallboard applica la regola <code>whenInactive</code>.</span>
+              </div>
+              <span class="switch">
+                <input id="fActive" type="checkbox" />
+                <span class="slider"></span>
+              </span>
+            </label>
+
+            <label class="field">
+              Testo del messaggio (text)
+              <textarea id="fText" placeholder="Inserisci il testo da visualizzare sul wallboard..."></textarea>
+            </label>
+
+            <!-- Color Swatch Selector -->
+            <div class="field" style="display:flex; flex-direction:column; gap:8px;">
+              <span style="font-size:12px; font-weight:600; color:var(--muted);">Tema &amp; Colori (theme)</span>
+              <div id="themeGrid" class="theme-grid"></div>
+            </div>
+
+            <!-- Dropdowns & Segmented Controls -->
+            <div class="grid-3">
+              <label class="field">
+                Effetto testo (textEffect)
+                <select id="fTextEffect">
+                  <option value="static">Statico (nessun effetto)</option>
+                  <option value="marquee-left">Marquee (scorrimento)</option>
+                  <option value="blink-soft">Blink soft (lampeggio)</option>
+                </select>
+              </label>
+
+              <div class="field" style="display:flex; flex-direction:column; gap:6px;">
+                <span style="font-size:12px; font-weight:600; color:var(--muted);">Dimensione (fontScale)</span>
+                <div id="segFontScale" class="segmented">
+                  <button type="button" class="seg-btn" data-val="s">S</button>
+                  <button type="button" class="seg-btn" data-val="m">M</button>
+                  <button type="button" class="seg-btn" data-val="l">L</button>
+                  <button type="button" class="seg-btn" data-val="xl">XL</button>
+                </div>
+              </div>
+
+              <label class="field">
+                Refresh (secondi)
+                <div class="inline">
+                  <input id="fRefreshSeconds" type="number" min="5" max="3600" value="30" />
+                </div>
+                <div class="chips">
+                  <button type="button" class="chip" data-refresh="10">10s</button>
+                  <button type="button" class="chip" data-refresh="15">15s</button>
+                  <button type="button" class="chip" data-refresh="30">30s</button>
+                  <button type="button" class="chip" data-refresh="60">60s</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="grid-2">
+              <div class="field" style="display:flex; flex-direction:column; gap:6px;">
+                <span style="font-size:12px; font-weight:600; color:var(--muted);">Allineamento orizzontale (textAlign)</span>
+                <div id="segTextAlign" class="segmented">
+                  <button type="button" class="seg-btn" data-val="left">Sinistra</button>
+                  <button type="button" class="seg-btn" data-val="center">Centro</button>
+                  <button type="button" class="seg-btn" data-val="right">Destra</button>
+                </div>
+              </div>
+
+              <div class="field" style="display:flex; flex-direction:column; gap:6px;">
+                <span style="font-size:12px; font-weight:600; color:var(--muted);">Allineamento verticale (verticalAlign)</span>
+                <div id="segVerticalAlign" class="segmented">
+                  <button type="button" class="seg-btn" data-val="top">Alto</button>
+                  <button type="button" class="seg-btn" data-val="center">Centro</button>
+                  <button type="button" class="seg-btn" data-val="bottom">Basso</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <label class="field">
+                Se inattivo (whenInactive)
+                <select id="fWhenInactive">
+                  <option value="blank">blank (schermo vuoto)</option>
+                  <option value="fallback">fallback ("Nessun messaggio attivo")</option>
+                </select>
+              </label>
+
+              <label class="field">
+                Se scaduto (whenExpired)
+                <select id="fWhenExpired">
+                  <option value="blank">blank (schermo vuoto)</option>
+                  <option value="fallback">fallback ("Nessun messaggio attivo")</option>
+                </select>
+              </label>
+            </div>
+
+            <!-- Calendars -->
+            <div class="grid-2">
+              <label class="field">
+                Inizio programmazione (startDate · calendario)
+                <div class="inline">
+                  <input id="fStartDate" type="datetime-local" />
+                  <button id="btnClearStart" type="button" class="sm">Svuota</button>
+                </div>
+                <div class="chips">
+                  <button type="button" class="chip" data-cal="start" data-preset="now">Adesso</button>
+                  <button type="button" class="chip" data-cal="start" data-preset="tomorrow9">Domani 09:00</button>
+                </div>
+              </label>
+
+              <label class="field">
+                Scadenza messaggio (expireDate · calendario)
+                <div class="inline">
+                  <input id="fExpireDate" type="datetime-local" />
+                  <button id="btnClearExpire" type="button" class="sm">Svuota</button>
+                </div>
+                <div class="chips">
+                  <button type="button" class="chip" data-cal="expire" data-preset="todayEnd">Oggi 23:59</button>
+                  <button type="button" class="chip" data-cal="expire" data-preset="plus2h">+2 ore</button>
+                  <button type="button" class="chip" data-cal="expire" data-preset="plus7d">+7 giorni</button>
+                </div>
+              </label>
+            </div>
+
+            <!-- Extra schema fields discovered dynamically -->
+            <div id="extraFieldsSection" class="stack hidden" style="gap:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <span class="card-title">Altri campi presenti nello schema Data Table</span>
+              <div id="extraFieldsGrid" class="grid-2"></div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const THEMES = [
+      { id: 'dark',    label: 'Dark',    bg: '#020617', text: '#f8fafc' },
+      { id: 'light',   label: 'Light',   bg: '#f8fafc', text: '#0f172a' },
+      { id: 'info',    label: 'Info',    bg: '#0c4a6e', text: '#e0f2fe' },
+      { id: 'success', label: 'Success', bg: '#14532d', text: '#ecfdf5' },
+      { id: 'warning', label: 'Warning', bg: '#f59e0b', text: '#111827' },
+      { id: 'danger',  label: 'Danger',  bg: '#7f1d1d', text: '#fee2e2' }
+    ];
+
+    const KNOWN_WALLBOARD_FIELDS = new Set([
+      'key', 'active', 'text', 'theme', 'texteffect', 'fontscale',
+      'textalign', 'verticalalign', 'refreshseconds', 'wheninactive',
+      'whenexpired', 'startdate', 'expiredate'
+    ]);
+
+    const AUTH_CHANNEL_NAME = 'wb_msg_gc_pkce_auth';
+    const AUTH_MSG_TYPE = 'GC_PKCE_TOKEN';
+
+    const state = {
+      token: null,
+      tokenExpiry: 0,
+      datatableMeta: null,
+      schemaProps: null,
+      rows: [],
+      selectedKey: null,
+      draft: null,
+      isNewRow: false,
+      dirty: false
+    };
+
+    const el = {
+      popupSplash: document.getElementById('popupSplash'),
+      popupStatus: document.getElementById('popupStatus'),
+      appRoot: document.getElementById('appRoot'),
+      authDot: document.getElementById('authDot'),
+      pageTitle: document.getElementById('pageTitle'),
+      authBadge: document.getElementById('authBadge'),
+      dirtyBadge: document.getElementById('dirtyBadge'),
+      btnConnect: document.getElementById('btnConnect'),
+      btnReload: document.getElementById('btnReload'),
+      btnSaveRow: document.getElementById('btnSaveRow'),
+      cfgDatatableId: document.getElementById('cfgDatatableId'),
+      cfgClientId: document.getElementById('cfgClientId'),
+      cfgRegion: document.getElementById('cfgRegion'),
+      rowCount: document.getElementById('rowCount'),
+      rowSearch: document.getElementById('rowSearch'),
+      rowList: document.getElementById('rowList'),
+      btnNewRowOpen: document.getElementById('btnNewRowOpen'),
+      newRowBox: document.getElementById('newRowBox'),
+      newRowKey: document.getElementById('newRowKey'),
+      btnCreateRow: document.getElementById('btnCreateRow'),
+      btnCancelNewRow: document.getElementById('btnCancelNewRow'),
+      btnDuplicateRow: document.getElementById('btnDuplicateRow'),
+      btnDeleteRow: document.getElementById('btnDeleteRow'),
+      feedback: document.getElementById('feedback'),
+      previewKeyLabel: document.getElementById('previewKeyLabel'),
+      previewMeta: document.getElementById('previewMeta'),
+      previewScreen: document.getElementById('previewScreen'),
+      previewMsg: document.getElementById('previewMsg'),
+      previewPill: document.getElementById('previewPill'),
+      editorKeyLabel: document.getElementById('editorKeyLabel'),
+      charCounter: document.getElementById('charCounter'),
+      fActive: document.getElementById('fActive'),
+      fText: document.getElementById('fText'),
+      themeGrid: document.getElementById('themeGrid'),
+      fTextEffect: document.getElementById('fTextEffect'),
+      segFontScale: document.getElementById('segFontScale'),
+      fRefreshSeconds: document.getElementById('fRefreshSeconds'),
+      segTextAlign: document.getElementById('segTextAlign'),
+      segVerticalAlign: document.getElementById('segVerticalAlign'),
+      fWhenInactive: document.getElementById('fWhenInactive'),
+      fWhenExpired: document.getElementById('fWhenExpired'),
+      fStartDate: document.getElementById('fStartDate'),
+      fExpireDate: document.getElementById('fExpireDate'),
+      btnClearStart: document.getElementById('btnClearStart'),
+      btnClearExpire: document.getElementById('btnClearExpire'),
+      extraFieldsSection: document.getElementById('extraFieldsSection'),
+      extraFieldsGrid: document.getElementById('extraFieldsGrid')
+    };
+
+    function getParamInsensitive(name) {
+      const p = new URLSearchParams(window.location.search);
+      const lower = name.toLowerCase();
+      for (const [k, v] of p.entries()) {
+        if (k.toLowerCase() === lower && v !== '') return v;
+      }
+      return null;
+    }
+
+    function redirectUriBase() {
+      return window.location.origin + window.location.pathname;
+    }
+
+    function safeSession() {
+      try {
+        const k = '__wb_admin_test__';
+        sessionStorage.setItem(k, '1');
+        sessionStorage.removeItem(k);
+        return sessionStorage;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function randomToken(bytes = 32) {
+      const arr = new Uint8Array(bytes);
+      crypto.getRandomValues(arr);
+      return btoa(String.fromCharCode(...arr)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    async function sha256Challenge(verifier) {
+      const data = new TextEncoder().encode(verifier);
+      const hash = await crypto.subtle.digest('SHA-256', data);
+      return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    /* ---------------- Popup OAuth PKCE Handler ---------------- */
+    async function handlePopupModeIfNeeded() {
+      const sp = new URLSearchParams(window.location.search);
+      const isAuthPopup = sp.get('authPopup') === '1';
+      const code = sp.get('code');
+      const oauthError = sp.get('error');
+
+      if (!isAuthPopup && !code && !oauthError) return false;
+
+      el.appRoot.classList.add('hidden');
+      el.popupSplash.classList.remove('hidden');
+
+      const storage = safeSession();
+      if (!storage) {
+        el.popupStatus.textContent = 'Errore: sessionStorage non disponibile nella finestra di login.';
+        return true;
+      }
+
+      if (oauthError) {
+        const msg = sp.get('error_description') || oauthError;
+        el.popupStatus.textContent = 'Errore OAuth: ' + msg;
+        sendAuthResultToOpener({ type: AUTH_MSG_TYPE, error: msg });
+        return true;
+      }
+
+      if (code) {
+        el.popupStatus.textContent = 'Scambio codice OAuth con token...';
+        try {
+          const expectedState = storage.getItem('gc_adm_state');
+          const returnedState = sp.get('state');
+          if (expectedState && returnedState !== expectedState) {
+            throw new Error('OAuth state non valido');
+          }
+
+          const verifier = storage.getItem('gc_adm_verifier');
+          const region = storage.getItem('gc_adm_region') || 'mypurecloud.ie';
+          const clientId = storage.getItem('gc_adm_client_id') || el.cfgClientId.value.trim();
+          if (!verifier) throw new Error('PKCE verifier mancante');
+
+          const res = await fetch('https://login.' + region + '/oauth/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'authorization_code',
+              code,
+              redirect_uri: redirectUriBase(),
+              client_id: clientId,
+              code_verifier: verifier
+            })
+          });
+
+          const data = await res.json();
+          if (!res.ok || !data.access_token) {
+            throw new Error(data.error_description || data.message || 'Token non ricevuto');
+          }
+
+          storage.removeItem('gc_adm_verifier');
+          storage.removeItem('gc_adm_state');
+
+          el.popupStatus.textContent = 'Autenticazione completata! Chiusura finestra...';
+          sendAuthResultToOpener({
+            type: AUTH_MSG_TYPE,
+            token: data.access_token,
+            expiresIn: data.expires_in || 86400
+          });
+          setTimeout(() => window.close(), 250);
+        } catch (err) {
+          el.popupStatus.textContent = 'Errore: ' + err.message;
+          sendAuthResultToOpener({ type: AUTH_MSG_TYPE, error: err.message });
+        }
+        return true;
+      }
+
+      // Initial popup entry: redirect to Genesys authorize
+      const region = sp.get('region') || 'mypurecloud.ie';
+      const clientId = sp.get('clientId') || el.cfgClientId.value.trim();
+      const verifier = randomToken(32);
+      const oauthState = randomToken(16);
+      const challenge = await sha256Challenge(verifier);
+
+      storage.setItem('gc_adm_verifier', verifier);
+      storage.setItem('gc_adm_state', oauthState);
+      storage.setItem('gc_adm_region', region);
+      storage.setItem('gc_adm_client_id', clientId);
+
+      const authUrl = 'https://login.' + region + '/oauth/authorize'
+        + '?response_type=code'
+        + '&client_id=' + encodeURIComponent(clientId)
+        + '&redirect_uri=' + encodeURIComponent(redirectUriBase())
+        + '&code_challenge=' + encodeURIComponent(challenge)
+        + '&code_challenge_method=S256'
+        + '&scope=' + encodeURIComponent('architect')
+        + '&state=' + encodeURIComponent(oauthState);
+
+      window.location.href = authUrl;
+      return true;
+    }
+
+    function sendAuthResultToOpener(payload) {
+      try {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(payload, window.location.origin);
+        }
+      } catch (e) { /* ignore */ }
+      try {
+        const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
+        ch.postMessage(payload);
+        ch.close();
+      } catch (e) { /* ignore */ }
+    }
+
+    function openGenesysPopupLogin() {
+      const region = el.cfgRegion.value;
+      const clientId = el.cfgClientId.value.trim();
+      if (!clientId) {
+        showFeedback('Inserisci un Client ID OAuth valido.', 'err');
+        return;
+      }
+
+      const url = new URL(redirectUriBase());
+      url.searchParams.set('authPopup', '1');
+      url.searchParams.set('region', region);
+      url.searchParams.set('clientId', clientId);
+
+      const popup = window.open(
+        url.toString(),
+        'gc_pkce_login',
+        'width=520,height=680,menubar=no,toolbar=no,location=yes,status=no'
+      );
+
+      if (!popup) {
+        showFeedback('Popup bloccata dal browser: consenti i popup per questo sito e riprova.', 'warn');
+        return;
+      }
+      showFeedback('Finestra di login Genesys aperta: completa l’accesso nella popup.', 'ok');
+    }
+
+    function applyAuthToken(token, expiresIn) {
+      state.token = token;
+      state.tokenExpiry = Date.now() + ((expiresIn || 86400) * 1000);
+      const storage = safeSession();
+      if (storage) {
+        storage.setItem('gc_adm_token', state.token);
+        storage.setItem('gc_adm_token_expiry', String(state.tokenExpiry));
+      }
+      updateAuthUI();
+      loadDataTable();
+    }
+
+    function restoreSessionTokenIfValid() {
+      const storage = safeSession();
+      if (!storage) return false;
+      const token = storage.getItem('gc_adm_token');
+      const expiry = parseInt(storage.getItem('gc_adm_token_expiry') || '0', 10);
+      if (token && expiry && Date.now() < (expiry - 60000)) {
+        state.token = token;
+        state.tokenExpiry = expiry;
+        updateAuthUI();
+        return true;
+      }
+      return false;
+    }
+
+    function updateAuthUI() {
+      const connected = Boolean(state.token && Date.now() < state.tokenExpiry);
+      el.authDot.classList.toggle('online', connected);
+      el.authBadge.textContent = connected ? 'Connesso' : 'Non connesso';
+      el.authBadge.className = 'pill ' + (connected ? 'ok' : '');
+      el.btnConnect.textContent = connected ? 'Riconnetti' : 'Connetti Genesys';
+      el.btnReload.disabled = !connected;
+      el.btnNewRowOpen.disabled = !connected;
+      el.btnSaveRow.disabled = !connected || !state.draft;
+      el.btnDuplicateRow.disabled = !connected || !state.draft || state.isNewRow;
+      el.btnDeleteRow.disabled = !connected || !state.draft || state.isNewRow;
+    }
+
+    /* ---------------- Helpers & Schema Mapping ---------------- */
+    function showFeedback(msg, kind = 'ok') {
+      el.feedback.textContent = msg;
+      el.feedback.className = 'alert ' + kind;
+    }
+
+    function hideFeedback() {
+      el.feedback.className = 'alert hidden';
+    }
+
+    function setDirty(flag) {
+      state.dirty = flag;
+      el.dirtyBadge.classList.toggle('hidden', !flag);
+      el.dirtyBadge.className = 'pill ' + (flag ? 'dirty' : 'hidden');
+    }
+
+    function apiBase() {
+      return 'https://api.' + el.cfgRegion.value;
+    }
+
+    async function gcFetch(path, options = {}) {
+      if (!state.token || Date.now() >= state.tokenExpiry) {
+        throw new Error('Sessione scaduta: clicca "Connetti Genesys".');
+      }
+      const res = await fetch(apiBase() + path, {
+        ...options,
+        headers: {
+          'Authorization': 'Bearer ' + state.token,
+          'Accept': 'application/json',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {})
+        }
+      });
+
+      if (res.status === 401) {
+        state.token = null;
+        state.tokenExpiry = 0;
+        updateAuthUI();
+        throw new Error('Token non valido o scaduto (401). Riconnettiti.');
+      }
+      if (!res.ok) {
+        const txt = await res.text();
+        let msg = 'HTTP ' + res.status;
+        try {
+          const j = JSON.parse(txt);
+          msg = j.message || msg;
+        } catch (e) { /* keep status */ }
+        throw new Error(msg);
+      }
+      if (res.status === 204) return null;
+      return res.json();
+    }
+
+    function findSchemaPropKey(name) {
+      if (!state.schemaProps) return name;
+      if (name in state.schemaProps) return name;
+      const lower = name.toLowerCase();
+      return Object.keys(state.schemaProps).find((k) => k.toLowerCase() === lower) || null;
+    }
+
+    function getField(row, name, fallback = null) {
+      if (!row || typeof row !== 'object') return fallback;
+      if (name in row) return row[name];
+      const lower = name.toLowerCase();
+      for (const k of Object.keys(row)) {
+        if (k.toLowerCase() === lower) return row[k];
+      }
+      return fallback;
+    }
+
+    function parseBool(v, fallback = true) {
+      if (typeof v === 'boolean') return v;
+      if (v === null || v === undefined || v === '') return fallback;
+      const s = String(v).trim().toLowerCase();
+      if (s === 'true' || s === '1' || s === 'yes' || s === 'si') return true;
+      if (s === 'false' || s === '0' || s === 'no') return false;
+      return fallback;
+    }
+
+    function toDatetimeLocal(val) {
+      if (!val) return '';
+      const raw = String(val).trim();
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+        ? new Date(Number(raw.slice(0, 4)), Number(raw.slice(5, 7)) - 1, Number(raw.slice(8, 10)), 23, 59)
+        : new Date(raw);
+      if (Number.isNaN(d.getTime())) return '';
+      const p = (n) => String(n).padStart(2, '0');
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+        + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
+    function fromDatetimeLocal(val) {
+      if (!val) return '';
+      const d = new Date(val);
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+    }
+
+    function buildDraftFromRow(row) {
+      const extras = {};
+      if (state.schemaProps) {
+        for (const prop of Object.keys(state.schemaProps)) {
+          if (!KNOWN_WALLBOARD_FIELDS.has(prop.toLowerCase())) {
+            extras[prop] = row[prop] ?? '';
+          }
+        }
+      }
+      return {
+        key: String(getField(row, 'key', '') || ''),
+        active: parseBool(getField(row, 'active', true), true),
+        text: String(getField(row, 'text', '') ?? ''),
+        theme: String(getField(row, 'theme', 'dark') || 'dark').toLowerCase(),
+        textEffect: String(getField(row, 'textEffect', 'static') || 'static').toLowerCase(),
+        fontScale: String(getField(row, 'fontScale', 'xl') || 'xl').toLowerCase(),
+        textAlign: String(getField(row, 'textAlign', 'center') || 'center').toLowerCase(),
+        verticalAlign: String(getField(row, 'verticalAlign', 'center') || 'center').toLowerCase(),
+        refreshSeconds: Math.max(5, parseInt(getField(row, 'refreshSeconds', 30), 10) || 30),
+        whenInactive: String(getField(row, 'whenInactive', 'blank') || 'blank').toLowerCase(),
+        whenExpired: String(getField(row, 'whenExpired', 'blank') || 'blank').toLowerCase(),
+        startDate: toDatetimeLocal(getField(row, 'startDate', '')),
+        expireDate: toDatetimeLocal(getField(row, 'expireDate', '')),
+        extras
+      };
+    }
+
+    function buildApiPayloadFromDraft(draft) {
+      const logical = {
+        key: draft.key,
+        active: draft.active,
+        text: draft.text,
+        theme: draft.theme,
+        textEffect: draft.textEffect,
+        fontScale: draft.fontScale,
+        textAlign: draft.textAlign,
+        verticalAlign: draft.verticalAlign,
+        refreshSeconds: draft.refreshSeconds,
+        whenInactive: draft.whenInactive,
+        whenExpired: draft.whenExpired,
+        startDate: fromDatetimeLocal(draft.startDate),
+        expireDate: fromDatetimeLocal(draft.expireDate)
+      };
+
+      const payload = {};
+      if (state.schemaProps) {
+        for (const [schemaKey, schemaDef] of Object.entries(state.schemaProps)) {
+          const lower = schemaKey.toLowerCase();
+          let rawVal;
+          if (lower === 'key') rawVal = logical.key;
+          else if (lower === 'active') rawVal = logical.active;
+          else if (lower === 'text') rawVal = logical.text;
+          else if (lower === 'theme') rawVal = logical.theme;
+          else if (lower === 'texteffect') rawVal = logical.textEffect;
+          else if (lower === 'fontscale') rawVal = logical.fontScale;
+          else if (lower === 'textalign') rawVal = logical.textAlign;
+          else if (lower === 'verticalalign') rawVal = logical.verticalAlign;
+          else if (lower === 'refreshseconds') rawVal = logical.refreshSeconds;
+          else if (lower === 'wheninactive') rawVal = logical.whenInactive;
+          else if (lower === 'whenexpired') rawVal = logical.whenExpired;
+          else if (lower === 'startdate') rawVal = logical.startDate;
+          else if (lower === 'expiredate') rawVal = logical.expireDate;
+          else rawVal = draft.extras[schemaKey];
+
+          const t = (schemaDef && schemaDef.type) || 'string';
+          if (t === 'boolean') {
+            payload[schemaKey] = Boolean(rawVal);
+          } else if (t === 'integer') {
+            const n = parseInt(rawVal, 10);
+            if (Number.isFinite(n)) payload[schemaKey] = n;
+          } else if (t === 'number') {
+            const n = Number(rawVal);
+            if (Number.isFinite(n)) payload[schemaKey] = n;
+          } else {
+            payload[schemaKey] = rawVal === null || rawVal === undefined ? '' : String(rawVal);
+          }
+        }
+      } else {
+        Object.assign(payload, logical, draft.extras);
+      }
+      return payload;
+    }
+
+    /* ---------------- Data Table CRUD ---------------- */
+    async function loadDataTable() {
+      const dtId = el.cfgDatatableId.value.trim();
+      if (!dtId || !state.token) return;
+
+      hideFeedback();
+      el.btnReload.disabled = true;
+
+      try {
+        const [meta, rowsRes] = await Promise.all([
+          gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId)),
+          gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '/rows?showbrief=false&pageSize=100&pageNumber=1')
+        ]);
+
+        state.datatableMeta = meta;
+        state.schemaProps = meta && meta.schema && meta.schema.properties ? meta.schema.properties : null;
+        state.rows = (rowsRes && rowsRes.entities) ? rowsRes.entities : [];
+
+        if (meta && meta.name) {
+          el.pageTitle.textContent = 'Wallboard Admin · ' + meta.name;
+        }
+
+        if (state.rows.length > 0) {
+          const stillExists = state.rows.find((r) => String(r.key) === String(state.selectedKey));
+          const target = stillExists || state.rows[0];
+          selectRow(String(target.key));
+        } else {
+          state.selectedKey = null;
+          state.draft = null;
+          renderAll();
+        }
+
+        showFeedback('Caricate ' + state.rows.length + ' righe dalla Data Table "' + (meta.name || dtId) + '".', 'ok');
+      } catch (err) {
+        console.error(err);
+        showFeedback('Errore caricamento Data Table: ' + err.message, 'err');
+      } finally {
+        updateAuthUI();
+      }
+    }
+
+    function selectRow(key) {
+      const found = state.rows.find((r) => String(r.key) === String(key));
+      if (!found) return;
+      state.selectedKey = String(found.key);
+      state.isNewRow = false;
+      state.draft = buildDraftFromRow(found);
+      setDirty(false);
+      renderAll();
+    }
+
+    async function saveCurrentRow() {
+      if (!state.draft) return;
+      const dtId = el.cfgDatatableId.value.trim();
+      if (!dtId) return;
+
+      el.btnSaveRow.disabled = true;
+      hideFeedback();
+
+      try {
+        const body = buildApiPayloadFromDraft(state.draft);
+        let saved;
+        if (state.isNewRow) {
+          saved = await gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '/rows', {
+            method: 'POST',
+            body: JSON.stringify(body)
+          });
+          state.rows.push(saved);
+          state.isNewRow = false;
+        } else {
+          saved = await gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '/rows/' + encodeURIComponent(state.draft.key), {
+            method: 'PUT',
+            body: JSON.stringify(body)
+          });
+          const idx = state.rows.findIndex((r) => String(r.key) === String(state.draft.key));
+          if (idx >= 0) state.rows[idx] = saved;
+        }
+
+        state.selectedKey = String(saved.key);
+        state.draft = buildDraftFromRow(saved);
+        setDirty(false);
+        renderAll();
+        showFeedback('Riga "' + saved.key + '" salvata su Genesys Cloud Data Table alle ' + new Date().toLocaleTimeString('it-IT') + '.', 'ok');
+
+        // Hook disponibile per collegare la tua CTA custom (es. push su Gist / Data Action)
+        if (typeof window.onDataTableRowSaved === 'function') {
+          window.onDataTableRowSaved(saved, state.rows);
+        }
+      } catch (err) {
+        console.error(err);
+        showFeedback('Errore salvataggio Data Table: ' + err.message, 'err');
+      } finally {
+        updateAuthUI();
+      }
+    }
+
+    async function deleteCurrentRow() {
+      if (!state.draft || state.isNewRow) return;
+      if (!confirm('Eliminare definitivamente la riga "' + state.draft.key + '" dalla Data Table?')) return;
+
+      const dtId = el.cfgDatatableId.value.trim();
+      el.btnDeleteRow.disabled = true;
+      hideFeedback();
+
+      try {
+        const deletedKey = state.draft.key;
+        await gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '/rows/' + encodeURIComponent(deletedKey), {
+          method: 'DELETE'
+        });
+        state.rows = state.rows.filter((r) => String(r.key) !== String(deletedKey));
+        if (state.rows.length > 0) {
+          selectRow(String(state.rows[0].key));
+        } else {
+          state.selectedKey = null;
+          state.draft = null;
+          setDirty(false);
+          renderAll();
+        }
+        showFeedback('Riga "' + deletedKey + '" eliminata.', 'ok');
+      } catch (err) {
+        console.error(err);
+        showFeedback('Errore eliminazione: ' + err.message, 'err');
+      } finally {
+        updateAuthUI();
+      }
+    }
+
+    /* ---------------- Rendering UI ---------------- */
+    function renderThemeSwatches() {
+      el.themeGrid.innerHTML = '';
+      const activeTheme = state.draft ? state.draft.theme : 'dark';
+      for (const t of THEMES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'theme-swatch' + (activeTheme === t.id ? ' active' : '');
+        btn.onclick = () => {
+          if (!state.draft) return;
+          state.draft.theme = t.id;
+          markDraftEdited();
+        };
+
+        const dot = document.createElement('span');
+        dot.className = 'swatch-dot';
+        dot.style.background = t.bg;
+        dot.style.color = t.text;
+        dot.textContent = 'Aa';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'swatch-label';
+        lbl.textContent = t.label;
+
+        btn.appendChild(dot);
+        btn.appendChild(lbl);
+        el.themeGrid.appendChild(btn);
+      }
+    }
+
+    function setSegmentedValue(container, val) {
+      for (const b of container.querySelectorAll('.seg-btn')) {
+        b.classList.toggle('active', b.dataset.val === val);
+      }
+    }
+
+    function renderRowList() {
+      const q = el.rowSearch.value.trim().toLowerCase();
+      el.rowCount.textContent = String(state.rows.length);
+      el.rowList.innerHTML = '';
+
+      const filtered = state.rows.filter((r) => {
+        if (!q) return true;
+        const k = String(r.key || '').toLowerCase();
+        const txt = String(getField(r, 'text', '') || '').toLowerCase();
+        return k.includes(q) || txt.includes(q);
+      });
+
+      for (const r of filtered) {
+        const k = String(r.key);
+        const isSelected = k === String(state.selectedKey) && !state.isNewRow;
+        const themeId = String(getField(r, 'theme', 'dark') || 'dark').toLowerCase();
+        const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
+        const active = parseBool(getField(r, 'active', true), true);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'row-item' + (isSelected ? ' selected' : '');
+        btn.onclick = () => {
+          if (state.dirty && !confirm('Hai modifiche non salvate sulla riga corrente. Scartarle?')) return;
+          selectRow(k);
+        };
+
+        const meta = document.createElement('div');
+        meta.className = 'row-meta';
+        const keyRow = document.createElement('div');
+        keyRow.className = 'row-key';
+        const sw = document.createElement('span');
+        sw.className = 'mini-swatch';
+        sw.style.background = themeObj.bg;
+        const kt = document.createElement('span');
+        kt.textContent = 'Key ' + k;
+        keyRow.appendChild(sw);
+        keyRow.appendChild(kt);
+
+        const snip = document.createElement('div');
+        snip.className = 'row-snippet';
+        snip.textContent = String(getField(r, 'text', '') || '(vuoto)');
+
+        meta.appendChild(keyRow);
+        meta.appendChild(snip);
+
+        const dot = document.createElement('span');
+        dot.className = 'status-dot ' + (active ? 'on' : 'off');
+        dot.title = active ? 'Attivo' : 'Inattivo';
+
+        btn.appendChild(meta);
+        btn.appendChild(dot);
+        el.rowList.appendChild(btn);
+      }
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'hint';
+        empty.textContent = state.token ? 'Nessuna riga trovata.' : 'Connettiti a Genesys per vedere le righe.';
+        el.rowList.appendChild(empty);
+      }
+    }
+
+    function renderExtraFields() {
+      if (!state.draft || Object.keys(state.draft.extras).length === 0) {
+        el.extraFieldsSection.classList.add('hidden');
+        el.extraFieldsGrid.innerHTML = '';
+        return;
+      }
+
+      el.extraFieldsSection.classList.remove('hidden');
+      el.extraFieldsGrid.innerHTML = '';
+
+      for (const [k, val] of Object.entries(state.draft.extras)) {
+        const def = state.schemaProps ? state.schemaProps[k] : null;
+        const type = (def && def.type) || 'string';
+        const lbl = document.createElement('label');
+        lbl.className = 'field';
+        lbl.textContent = k + ' (' + type + ')';
+
+        if (type === 'boolean') {
+          const sel = document.createElement('select');
+          sel.innerHTML = '<option value="true">true</option><option value="false">false</option>';
+          sel.value = parseBool(val, false) ? 'true' : 'false';
+          sel.onchange = () => {
+            state.draft.extras[k] = sel.value === 'true';
+            markDraftEdited();
+          };
+          lbl.appendChild(sel);
+        } else {
+          const inp = document.createElement('input');
+          inp.type = (type === 'integer' || type === 'number') ? 'number' : 'text';
+          inp.value = val === null || val === undefined ? '' : String(val);
+          inp.oninput = () => {
+            state.draft.extras[k] = inp.value;
+            markDraftEdited();
+          };
+          lbl.appendChild(inp);
+        }
+        el.extraFieldsGrid.appendChild(lbl);
+      }
+    }
+
+    function renderEditor() {
+      const d = state.draft;
+      if (!d) {
+        el.previewKeyLabel.textContent = '—';
+        el.editorKeyLabel.textContent = '—';
+        return;
+      }
+
+      el.previewKeyLabel.textContent = d.key + (state.isNewRow ? ' (nuova)' : '');
+      el.editorKeyLabel.textContent = d.key + (state.isNewRow ? ' (nuova)' : '');
+
+      el.fActive.checked = d.active;
+      el.fText.value = d.text;
+      el.charCounter.textContent = d.text.length + ' caratteri';
+      renderThemeSwatches();
+      el.fTextEffect.value = d.textEffect;
+      setSegmentedValue(el.segFontScale, d.fontScale);
+      el.fRefreshSeconds.value = d.refreshSeconds;
+      setSegmentedValue(el.segTextAlign, d.textAlign);
+      setSegmentedValue(el.segVerticalAlign, d.verticalAlign);
+      el.fWhenInactive.value = d.whenInactive;
+      el.fWhenExpired.value = d.whenExpired;
+      el.fStartDate.value = d.startDate;
+      el.fExpireDate.value = d.expireDate;
+      renderExtraFields();
+    }
+
+    function renderPreview() {
+      const d = state.draft;
+      if (!d) return;
+
+      const now = Date.now();
+      const startMs = d.startDate ? new Date(d.startDate).getTime() : NaN;
+      const expMs = d.expireDate ? new Date(d.expireDate).getTime() : NaN;
+      const notStarted = Number.isFinite(startMs) && startMs > now;
+      const expired = Number.isFinite(expMs) && expMs <= now;
+
+      el.previewMsg.style.animationDuration = '';
+
+      if (!d.active || notStarted) {
+        const reason = !d.active ? 'Inattivo' : 'Programmato';
+        el.previewMeta.textContent = reason;
+        if (d.whenInactive === 'fallback') {
+          el.previewScreen.className = 'wb-screen theme-' + d.theme + ' center';
+          el.previewMsg.className = 'wb-msg font-l';
+          el.previewMsg.textContent = 'Nessun messaggio attivo';
+        } else {
+          el.previewScreen.className = 'wb-screen theme-dark center';
+          el.previewMsg.className = 'wb-msg font-xl';
+          el.previewMsg.textContent = '';
+        }
+        el.previewPill.textContent = reason + ' · whenInactive=' + d.whenInactive;
+        return;
+      }
+
+      if (expired) {
+        el.previewMeta.textContent = 'Scaduto';
+        if (d.whenExpired === 'fallback') {
+          el.previewScreen.className = 'wb-screen theme-' + d.theme + ' center';
+          el.previewMsg.className = 'wb-msg font-l';
+          el.previewMsg.textContent = 'Nessun messaggio attivo';
+        } else {
+          el.previewScreen.className = 'wb-screen theme-dark center';
+          el.previewMsg.className = 'wb-msg font-xl';
+          el.previewMsg.textContent = '';
+        }
+        el.previewPill.textContent = 'Scaduto · whenExpired=' + d.whenExpired;
+        return;
+      }
+
+      el.previewMeta.textContent = 'Visibile';
+      el.previewScreen.className = 'wb-screen theme-' + d.theme + ' ' + d.verticalAlign + ' ' + d.textAlign;
+      el.previewMsg.className = 'wb-msg font-' + d.fontScale;
+      el.previewMsg.textContent = d.text || '';
+
+      if (d.textEffect === 'marquee-left') {
+        el.previewMsg.classList.add('marquee');
+        const durationSec = Math.max(10, Math.min(45, Math.round((d.text || '').length * 0.18)));
+        el.previewMsg.style.animationDuration = durationSec + 's';
+      } else if (d.textEffect === 'blink-soft') {
+        el.previewMsg.classList.add('blink-soft');
+      }
+      el.previewPill.textContent = 'OK · theme=' + d.theme + ' · refresh=' + d.refreshSeconds + 's';
+    }
+
+    function renderAll() {
+      renderRowList();
+      renderEditor();
+      renderPreview();
+      updateAuthUI();
+    }
+
+    function markDraftEdited() {
+      setDirty(true);
+      el.charCounter.textContent = (state.draft ? state.draft.text.length : 0) + ' caratteri';
+      renderThemeSwatches();
+      renderPreview();
+    }
+
+    /* ---------------- Event Bindings ---------------- */
+    function bindSegmented(container, propName) {
+      for (const b of container.querySelectorAll('.seg-btn')) {
+        b.addEventListener('click', () => {
+          if (!state.draft) return;
+          state.draft[propName] = b.dataset.val;
+          setSegmentedValue(container, b.dataset.val);
+          markDraftEdited();
+        });
+      }
+    }
+
+    function applyDatePreset(target, preset) {
+      if (!state.draft) return;
+      const now = new Date();
+      let d = new Date(now);
+      if (preset === 'now') {
+        d = now;
+      } else if (preset === 'tomorrow9') {
+        d.setDate(d.getDate() + 1);
+        d.setHours(9, 0, 0, 0);
+      } else if (preset === 'todayEnd') {
+        d.setHours(23, 59, 0, 0);
+      } else if (preset === 'plus2h') {
+        d.setHours(d.getHours() + 2);
+      } else if (preset === 'plus7d') {
+        d.setDate(d.getDate() + 7);
+      }
+
+      const formatted = toDatetimeLocal(d.toISOString());
+      if (target === 'start') {
+        state.draft.startDate = formatted;
+        el.fStartDate.value = formatted;
+      } else {
+        state.draft.expireDate = formatted;
+        el.fExpireDate.value = formatted;
+      }
+      markDraftEdited();
+    }
+
+    function initEvents() {
+      el.btnConnect.addEventListener('click', openGenesysPopupLogin);
+      el.btnReload.addEventListener('click', loadDataTable);
+      el.btnSaveRow.addEventListener('click', saveCurrentRow);
+      el.btnDeleteRow.addEventListener('click', deleteCurrentRow);
+      el.rowSearch.addEventListener('input', renderRowList);
+
+      el.fActive.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.active = el.fActive.checked;
+        markDraftEdited();
+      });
+      el.fText.addEventListener('input', () => {
+        if (!state.draft) return;
+        state.draft.text = el.fText.value;
+        markDraftEdited();
+      });
+      el.fTextEffect.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.textEffect = el.fTextEffect.value;
+        markDraftEdited();
+      });
+      el.fRefreshSeconds.addEventListener('input', () => {
+        if (!state.draft) return;
+        state.draft.refreshSeconds = Math.max(5, parseInt(el.fRefreshSeconds.value, 10) || 30);
+        markDraftEdited();
+      });
+      el.fWhenInactive.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.whenInactive = el.fWhenInactive.value;
+        markDraftEdited();
+      });
+      el.fWhenExpired.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.whenExpired = el.fWhenExpired.value;
+        markDraftEdited();
+      });
+      el.fStartDate.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.startDate = el.fStartDate.value;
+        markDraftEdited();
+      });
+      el.fExpireDate.addEventListener('change', () => {
+        if (!state.draft) return;
+        state.draft.expireDate = el.fExpireDate.value;
+        markDraftEdited();
+      });
+
+      el.btnClearStart.addEventListener('click', () => {
+        if (!state.draft) return;
+        state.draft.startDate = '';
+        el.fStartDate.value = '';
+        markDraftEdited();
+      });
+      el.btnClearExpire.addEventListener('click', () => {
+        if (!state.draft) return;
+        state.draft.expireDate = '';
+        el.fExpireDate.value = '';
+        markDraftEdited();
+      });
+
+      bindSegmented(el.segFontScale, 'fontScale');
+      bindSegmented(el.segTextAlign, 'textAlign');
+      bindSegmented(el.segVerticalAlign, 'verticalAlign');
+
+      for (const chip of document.querySelectorAll('.chip[data-refresh]')) {
+        chip.addEventListener('click', () => {
+          if (!state.draft) return;
+          const v = parseInt(chip.dataset.refresh, 10);
+          state.draft.refreshSeconds = v;
+          el.fRefreshSeconds.value = v;
+          markDraftEdited();
+        });
+      }
+
+      for (const chip of document.querySelectorAll('.chip[data-cal]')) {
+        chip.addEventListener('click', () => applyDatePreset(chip.dataset.cal, chip.dataset.preset));
+      }
+
+      el.btnNewRowOpen.addEventListener('click', () => {
+        el.newRowBox.classList.remove('hidden');
+        el.newRowKey.focus();
+      });
+      el.btnCancelNewRow.addEventListener('click', () => {
+        el.newRowBox.classList.add('hidden');
+        el.newRowKey.value = '';
+      });
+      el.btnCreateRow.addEventListener('click', () => {
+        const key = el.newRowKey.value.trim();
+        if (!key) {
+          showFeedback('Inserisci una Key valida per la nuova riga.', 'warn');
+          return;
+        }
+        if (state.rows.some((r) => String(r.key) === key)) {
+          showFeedback('Esiste già una riga con Key "' + key + '".', 'warn');
+          return;
+        }
+        state.selectedKey = key;
+        state.isNewRow = true;
+        state.draft = buildDraftFromRow({ key, active: true, text: 'Nuovo messaggio', theme: 'info' });
+        el.newRowBox.classList.add('hidden');
+        el.newRowKey.value = '';
+        setDirty(true);
+        renderAll();
+      });
+
+      el.btnDuplicateRow.addEventListener('click', () => {
+        if (!state.draft) return;
+        let idx = state.rows.length + 1;
+        while (state.rows.some((r) => String(r.key) === String(idx))) idx += 1;
+        const newKey = String(idx);
+        state.selectedKey = newKey;
+        state.isNewRow = true;
+        state.draft = { ...state.draft, key: newKey, extras: { ...state.draft.extras } };
+        setDirty(true);
+        renderAll();
+      });
+
+      // Receive token from popup window
+      window.addEventListener('message', (event) => {
+        if (event.origin !== window.location.origin) return;
+        const data = event.data;
+        if (!data || data.type !== AUTH_MSG_TYPE) return;
+        if (data.error) {
+          showFeedback('Errore login Genesys: ' + data.error, 'err');
+        } else if (data.token) {
+          applyAuthToken(data.token, data.expiresIn);
+        }
+      });
+
+      try {
+        const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
+        ch.addEventListener('message', (event) => {
+          const data = event.data;
+          if (!data || data.type !== AUTH_MSG_TYPE) return;
+          if (data.token && (!state.token || state.token !== data.token)) {
+            applyAuthToken(data.token, data.expiresIn);
+          }
+        });
+      } catch (e) { /* BroadcastChannel optional */ }
+
+      // Expose clean state/hook for custom push CTA wiring
+      window.WBAdmin = {
+        getState: () => state,
+        reload: loadDataTable,
+        save: saveCurrentRow
+      };
+    }
+
+    async function bootstrap() {
+      const handledPopup = await handlePopupModeIfNeeded();
+      if (handledPopup) return;
+
+      const qDt = getParamInsensitive('datatableId');
+      const qClient = getParamInsensitive('clientId');
+      const qRegion = getParamInsensitive('region');
+      if (qDt) el.cfgDatatableId.value = qDt;
+      if (qClient) el.cfgClientId.value = qClient;
+      if (qRegion) el.cfgRegion.value = qRegion;
+
+      initEvents();
+      renderThemeSwatches();
+      if (restoreSessionTokenIfValid()) {
+        loadDataTable();
+      } else {
+        updateAuthUI();
+      }
+    }
+
+    bootstrap();
+  </script>
+</body>
+</html>
