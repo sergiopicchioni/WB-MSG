@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Genesys Wallboard Message PoC</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #111827;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --warning-bg: #f59e0b;
+      --warning-text: #111827;
+      --success-bg: #14532d;
+      --success-text: #ecfdf5;
+      --info-bg: #0c4a6e;
+      --info-text: #e0f2fe;
+      --danger-bg: #7f1d1d;
+      --danger-text: #fee2e2;
+      --light-bg: #f8fafc;
+      --light-text: #0f172a;
+      --dark-bg: #020617;
+      --dark-text: #f8fafc;
+      --shadow: 0 10px 30px rgba(0,0,0,0.25);
+      --font-size: clamp(28px, 5vw, 88px);
+      --pad: clamp(16px, 2vw, 32px);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; font-family: Arial, Helvetica, sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    .screen {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--pad);
+      background: var(--bg);
+      color: var(--text);
+      position: relative;
+    }
+
+    .screen.top { align-items: flex-start; }
+    .screen.bottom { align-items: flex-end; }
+    .screen.left { justify-content: flex-start; text-align: left; }
+    .screen.right { justify-content: flex-end; text-align: right; }
+    .screen.center { justify-content: center; text-align: center; }
+
+    .theme-dark { --bg: var(--dark-bg); --text: var(--dark-text); }
+    .theme-light { --bg: var(--light-bg); --text: var(--light-text); }
+    .theme-warning { --bg: var(--warning-bg); --text: var(--warning-text); }
+    .theme-success { --bg: var(--success-bg); --text: var(--success-text); }
+    .theme-info { --bg: var(--info-bg); --text: var(--info-text); }
+    .theme-danger { --bg: var(--danger-bg); --text: var(--danger-text); }
+
+    .content {
+      width: 100%;
+      max-width: 96vw;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      align-items: inherit;
+      justify-content: center;
+    }
+
+    .message-wrap {
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .message {
+      font-size: var(--font-size);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: 0.01em;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-wrap: balance;
+      text-shadow: 0 2px 12px rgba(0,0,0,0.18);
+    }
+
+    .font-s { --font-size: clamp(22px, 3.5vw, 44px); }
+    .font-m { --font-size: clamp(28px, 5vw, 72px); }
+    .font-l { --font-size: clamp(40px, 6.5vw, 96px); }
+    .font-xl { --font-size: clamp(52px, 8vw, 132px); }
+
+    .marquee {
+      white-space: nowrap;
+      display: inline-block;
+      min-width: 100%;
+      padding-left: 100%;
+      animation: marquee-left 16s linear infinite;
+    }
+
+    .blink-soft {
+      animation: blink-soft 1.8s ease-in-out infinite;
+    }
+
+    .status {
+      position: absolute;
+      left: 16px;
+      bottom: 12px;
+      font-size: 12px;
+      opacity: 0.72;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(0,0,0,0.18);
+      padding: 6px 8px;
+      border-radius: 6px;
+      max-width: calc(100vw - 32px);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .hidden { display: none !important; }
+
+    @keyframes marquee-left {
+      0% { transform: translateX(0); }
+      100% { transform: translateX(-100%); }
+    }
+
+    @keyframes blink-soft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.38; }
+    }
+  </style>
+</head>
+<body>
+  <main id="screen" class="screen theme-dark center">
+    <div class="content">
+      <div class="message-wrap">
+        <div id="message" class="message font-xl">Loading…</div>
+      </div>
+    </div>
+    <div id="status" class="status">Bootstrap...</div>
+  </main>
+
+  <script>
+    const CONFIG = {
+      genesysClientId: '3f58b8d4-f9e5-4107-a51b-84f8cc913af3',
+      genesysRegion: 'mypurecloud.ie',
+      genesysRedirectUri: window.location.origin + window.location.pathname,
+      apiBase: 'https://api.mypurecloud.ie',
+      datatableId: 'b8b21f3a-7b88-4a90-9550-40bd6ea5eb3c',
+      defaultRowId: '1',
+      defaultTheme: 'dark',
+      defaultTextEffect: 'static',
+      defaultFontScale: 'xl',
+      defaultTextAlign: 'center',
+      defaultVerticalAlign: 'center',
+      defaultRefreshSeconds: 30,
+      defaultWhenInactive: 'blank',
+      defaultWhenExpired: 'blank',
+      oauthScope: 'architect',
+      showStatus: true
+    };
+
+    const state = {
+      token: null,
+      tokenExpiry: 0,
+      refreshTimer: null,
+      lastSuccessfulFetch: null,
+      storageAvailable: false,
+      authInProgress: false
+    };
+
+    const el = {
+      screen: document.getElementById('screen'),
+      message: document.getElementById('message'),
+      status: document.getElementById('status')
+    };
+
+function getParamInsensitive(...names) {
+  const params = new URLSearchParams(window.location.search);
+  const map = new Map();
+
+  for (const [k, v] of params.entries()) {
+    map.set(k.toLowerCase(), v);
+  }
+
+  for (const name of names) {
+    const value = map.get(name.toLowerCase());
+    if (value !== null && value !== undefined && value !== '') return value;
+  }
+
+  return null;
+}
+
+function getQueryParams() {
+  return {
+    datatableId: getParamInsensitive('datatableId', 'datatableid') || CONFIG.datatableId,
+    rowId: getParamInsensitive('rowId', 'rowid', 'id') || CONFIG.defaultRowId,
+    theme: getParamInsensitive('theme'),
+    textEffect: getParamInsensitive('textEffect', 'texteffect'),
+    fontScale: getParamInsensitive('fontScale', 'fontscale'),
+    textAlign: getParamInsensitive('textAlign', 'textalign'),
+    verticalAlign: getParamInsensitive('verticalAlign', 'verticalalign'),
+    refreshSeconds: getParamInsensitive('refreshSeconds', 'refreshseconds'),
+    whenInactive: getParamInsensitive('whenInactive', 'wheninactive'),
+    whenExpired: getParamInsensitive('whenExpired', 'whenexpired'),
+    showStatus: getParamInsensitive('showStatus', 'showstatus')
+  };
+}
+
+
+    function safeStorage() {
+      try {
+        const key = '__gc_wallboard_test__';
+        sessionStorage.setItem(key, '1');
+        sessionStorage.removeItem(key);
+        state.storageAvailable = true;
+        return sessionStorage;
+      } catch (e) {
+        state.storageAvailable = false;
+        return null;
+      }
+    }
+
+    const storage = safeStorage();
+
+    function setStatus(text) {
+      el.status.textContent = text;
+      const params = getQueryParams();
+      const flag = (params.showStatus ?? String(CONFIG.showStatus)).toLowerCase();
+      el.status.classList.toggle('hidden', flag === 'false' || flag === '0' || flag === 'no');
+    }
+
+    function toInt(val, fallback) {
+      const n = parseInt(val, 10);
+      return Number.isFinite(n) && n > 0 ? n : fallback;
+    }
+
+    function parseDate(value) {
+      if (!value) return null;
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    function isExpired(value) {
+      const d = parseDate(value);
+      return d ? d.getTime() <= Date.now() : false;
+    }
+
+    function resolveRowField(row, name, fallback = null) {
+      if (!row || typeof row !== 'object') return fallback;
+      if (name in row) return row[name];
+      if (row.values && typeof row.values === 'object' && name in row.values) return row.values[name];
+      return fallback;
+    }
+
+    function normalizeTheme(v) {
+      const allowed = new Set(['dark','light','warning','success','info','danger']);
+      return allowed.has((v || '').toLowerCase()) ? v.toLowerCase() : CONFIG.defaultTheme;
+    }
+
+    function normalizeTextEffect(v) {
+      const allowed = new Set(['static','marquee-left','blink-soft']);
+      return allowed.has((v || '').toLowerCase()) ? v.toLowerCase() : CONFIG.defaultTextEffect;
+    }
+
+    function normalizeFontScale(v) {
+      const allowed = new Set(['s','m','l','xl']);
+      return allowed.has((v || '').toLowerCase()) ? v.toLowerCase() : CONFIG.defaultFontScale;
+    }
+
+    function normalizeTextAlign(v) {
+      const allowed = new Set(['left','center','right']);
+      return allowed.has((v || '').toLowerCase()) ? v.toLowerCase() : CONFIG.defaultTextAlign;
+    }
+
+    function normalizeVerticalAlign(v) {
+      const allowed = new Set(['top','center','bottom']);
+      return allowed.has((v || '').toLowerCase()) ? v.toLowerCase() : CONFIG.defaultVerticalAlign;
+    }
+
+    function showBlank(reason) {
+      el.message.textContent = '';
+      el.message.className = 'message font-xl';
+      setStatus(reason);
+    }
+
+    function showFallback(reason) {
+      el.message.textContent = 'Nessun messaggio attivo';
+      el.message.className = 'message font-l';
+      setStatus(reason);
+    }
+
+    function applyLayout(cfg) {
+      el.screen.className = 'screen';
+      el.screen.classList.add('theme-' + cfg.theme);
+      el.screen.classList.add(cfg.verticalAlign);
+      el.screen.classList.add(cfg.textAlign);
+    }
+
+    function renderMessage(cfg) {
+      applyLayout(cfg);
+      el.message.className = 'message font-' + cfg.fontScale;
+      el.message.textContent = cfg.text || '';
+
+      if (cfg.textEffect === 'marquee-left') {
+        el.message.classList.add('marquee');
+      } else if (cfg.textEffect === 'blink-soft') {
+        el.message.classList.add('blink-soft');
+      }
+
+      const stamp = state.lastSuccessfulFetch ? new Date(state.lastSuccessfulFetch).toLocaleTimeString('it-IT') : 'n/d';
+      setStatus('OK · last refresh ' + stamp + ' · next ' + cfg.refreshSeconds + 's');
+    }
+
+    function generateCodeVerifier() {
+      const arr = new Uint8Array(32);
+      crypto.getRandomValues(arr);
+      return btoa(String.fromCharCode(...arr)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    async function generateCodeChallenge(verifier) {
+      const data = new TextEncoder().encode(verifier);
+      const hash = await crypto.subtle.digest('SHA-256', data);
+      return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+    }
+
+    function readStoredAuth() {
+      if (!storage) return null;
+      const token = storage.getItem('genesys_token');
+      const expiry = parseInt(storage.getItem('genesys_token_expiry') || '0', 10);
+      if (token && expiry && Date.now() < expiry) {
+        state.token = token;
+        state.tokenExpiry = expiry;
+        return token;
+      }
+      return null;
+    }
+
+    function clearStoredAuth() {
+      state.token = null;
+      state.tokenExpiry = 0;
+      if (!storage) return;
+      storage.removeItem('genesys_token');
+      storage.removeItem('genesys_token_expiry');
+      storage.removeItem('pkce_verifier');
+    }
+
+    async function loginGenesys() {
+      if (state.authInProgress) return;
+      state.authInProgress = true;
+      setStatus('OAuth redirect in corso...');
+
+      const verifier = generateCodeVerifier();
+      const challenge = await generateCodeChallenge(verifier);
+
+      if (!storage) {
+        showFallback('Session storage non disponibile: PKCE non affidabile in iframe');
+        return;
+      }
+
+      storage.setItem('pkce_verifier', verifier);
+      const url = 'https://login.' + CONFIG.genesysRegion + '/oauth/authorize'
+        + '?response_type=code'
+        + '&client_id=' + encodeURIComponent(CONFIG.genesysClientId)
+        + '&redirect_uri=' + encodeURIComponent(CONFIG.genesysRedirectUri)
+        + '&code_challenge=' + encodeURIComponent(challenge)
+        + '&code_challenge_method=S256'
+        + '&scope=' + encodeURIComponent(CONFIG.oauthScope);
+
+      window.location.href = url;
+    }
+
+    async function exchangeCodeForToken(code) {
+      if (!storage) throw new Error('Session storage non disponibile');
+      const verifier = storage.getItem('pkce_verifier');
+      if (!verifier) throw new Error('PKCE verifier mancante');
+
+      const res = await fetch('https://login.' + CONFIG.genesysRegion + '/oauth/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: CONFIG.genesysRedirectUri,
+          client_id: CONFIG.genesysClientId,
+          code_verifier: verifier
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.access_token) {
+        throw new Error(data.error_description || data.message || 'Token non ricevuto');
+      }
+
+      state.token = data.access_token;
+      state.tokenExpiry = Date.now() + ((data.expires_in || 86400) * 1000);
+      storage.setItem('genesys_token', state.token);
+      storage.setItem('genesys_token_expiry', String(state.tokenExpiry));
+      storage.removeItem('pkce_verifier');
+      return state.token;
+    }
+
+    async function ensureAuth() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code');
+
+      if (code) {
+        setStatus('Exchange token...');
+        await exchangeCodeForToken(code);
+
+        const url = new URL(window.location.href);
+        url.searchParams.delete('code');
+        url.searchParams.delete('state');
+
+        window.history.replaceState({}, document.title, url.toString());
+        return state.token;
+      }
+
+      const token = readStoredAuth();
+      if (token) return token;
+
+      await loginGenesys();
+      throw new Error('Redirect OAuth avviato');
+    }
+
+    async function fetchRow(datatableId, rowId) {
+      const token = await ensureAuth();
+      const url = CONFIG.apiBase + '/api/v2/flows/datatables/' + encodeURIComponent(datatableId)
+        + '/rows/' + encodeURIComponent(rowId) + '?showbrief=false';
+
+      const res = await fetch(url, {
+        headers: {
+          'Authorization': 'Bearer ' + token,
+          'Accept': 'application/json'
+        }
+      });
+
+      if (res.status === 401) {
+        clearStoredAuth();
+        throw new Error('Token scaduto o non valido');
+      }
+      if (res.status === 404) {
+        throw new Error('Riga non trovata');
+      }
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error('Errore API ' + res.status + ': ' + txt.slice(0, 200));
+      }
+      return res.json();
+    }
+
+    function mergeConfigFromRow(row) {
+      const params = getQueryParams();
+      return {
+        theme: normalizeTheme(params.theme || resolveRowField(row, 'theme', CONFIG.defaultTheme)),
+        textEffect: normalizeTextEffect(params.textEffect || resolveRowField(row, 'textEffect', CONFIG.defaultTextEffect)),
+        fontScale: normalizeFontScale(params.fontScale || resolveRowField(row, 'fontScale', CONFIG.defaultFontScale)),
+        textAlign: normalizeTextAlign(params.textAlign || resolveRowField(row, 'textAlign', CONFIG.defaultTextAlign)),
+        verticalAlign: normalizeVerticalAlign(params.verticalAlign || resolveRowField(row, 'verticalAlign', CONFIG.defaultVerticalAlign)),
+        refreshSeconds: toInt(params.refreshSeconds || resolveRowField(row, 'refreshSeconds', CONFIG.defaultRefreshSeconds), CONFIG.defaultRefreshSeconds),
+        whenInactive: (params.whenInactive || CONFIG.defaultWhenInactive).toLowerCase(),
+        whenExpired: (params.whenExpired || CONFIG.defaultWhenExpired).toLowerCase(),
+        text: String(resolveRowField(row, 'text', '') || ''),
+        active: String(resolveRowField(row, 'active', 'true')).toLowerCase() !== 'false',
+        expireDate: resolveRowField(row, 'expireDate', null)
+      };
+    }
+
+    function scheduleNext(seconds) {
+      clearTimeout(state.refreshTimer);
+      state.refreshTimer = setTimeout(run, Math.max(5, seconds) * 1000);
+    }
+
+    async function run() {
+      const params = getQueryParams();
+      const datatableId = params.datatableId;
+      const rowId = params.rowId;
+
+      if (!datatableId) {
+        showFallback('datatableId mancante');
+        return;
+      }
+      if (!rowId) {
+        showFallback('rowId mancante');
+        return;
+      }
+
+      try {
+        setStatus('Lettura Data Table row...');
+        const row = await fetchRow(datatableId, rowId);
+        state.lastSuccessfulFetch = Date.now();
+        const cfg = mergeConfigFromRow(row);
+
+        if (!cfg.active) {
+          if (cfg.whenInactive === 'fallback') showFallback('Messaggio inattivo');
+          else showBlank('Messaggio inattivo');
+          scheduleNext(cfg.refreshSeconds);
+          return;
+        }
+
+        if (isExpired(cfg.expireDate)) {
+          if (cfg.whenExpired === 'fallback') showFallback('Messaggio scaduto');
+          else showBlank('Messaggio scaduto');
+          scheduleNext(cfg.refreshSeconds);
+          return;
+        }
+
+        renderMessage(cfg);
+        scheduleNext(cfg.refreshSeconds);
+      } catch (err) {
+        console.error(err);
+        showFallback('Errore: ' + err.message);
+        scheduleNext(CONFIG.defaultRefreshSeconds);
+      }
+    }
+
+    run();
+  </script>
+</body>
+</html>
