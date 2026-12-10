@@ -177,6 +177,15 @@
       background: var(--accent-2);
       border-color: var(--accent-2);
     }
+    button.success {
+      background: var(--success);
+      border-color: var(--success);
+      color: #052e16;
+    }
+    button.success:hover:not(:disabled) {
+      background: #16a34a;
+      border-color: #16a34a;
+    }
     button.danger {
       background: rgba(239, 68, 68, 0.14);
       border-color: rgba(239, 68, 68, 0.45);
@@ -198,6 +207,7 @@
       color: var(--muted);
     }
     input[type="text"],
+    input[type="password"],
     input[type="number"],
     input[type="datetime-local"],
     select,
@@ -542,6 +552,7 @@
         <button id="btnConnect" type="button">Connetti Genesys</button>
         <button id="btnReload" type="button" disabled>Ricarica</button>
         <button id="btnSaveRow" type="button" class="primary" disabled>Salva su Data Table</button>
+        <button id="btnPushGist" type="button" class="success" disabled>Push su Gist</button>
       </div>
     </header>
 
@@ -573,6 +584,30 @@
                 </select>
               </label>
               <p class="hint">Usa il login via <strong>popup</strong> così funziona anche come Client Application dentro Genesys Cloud.</p>
+            </div>
+          </details>
+        </section>
+
+        <section class="card">
+          <details class="conn-box">
+            <summary>Destinazione Gist (Wallboard)</summary>
+            <div class="stack" style="gap:10px; margin-top:12px;">
+              <label class="field">
+                Gist ID
+                <input id="cfgGistId" type="text" value="0f70930c3a2c3b3d8e9c36104868bdd1" />
+              </label>
+              <label class="field">
+                Nome file JSON nel Gist
+                <input id="cfgGistFile" type="text" value="messages.json" />
+              </label>
+              <label class="field">
+                GitHub PAT (da URL <code>?gistToken=...</code> o manuale)
+                <div class="inline">
+                  <input id="cfgGistToken" type="password" placeholder="github_pat_..." autocomplete="off" />
+                  <button id="btnToggleGistToken" type="button" class="sm">Mostra</button>
+                </div>
+              </label>
+              <p id="gistTokenHint" class="hint">Passa <code>?gistToken=...</code> nell'URL privata della Client App Genesys (oppure incollalo qui).</p>
             </div>
           </details>
         </section>
@@ -808,9 +843,15 @@
       btnConnect: document.getElementById('btnConnect'),
       btnReload: document.getElementById('btnReload'),
       btnSaveRow: document.getElementById('btnSaveRow'),
+      btnPushGist: document.getElementById('btnPushGist'),
       cfgDatatableId: document.getElementById('cfgDatatableId'),
       cfgClientId: document.getElementById('cfgClientId'),
       cfgRegion: document.getElementById('cfgRegion'),
+      cfgGistId: document.getElementById('cfgGistId'),
+      cfgGistFile: document.getElementById('cfgGistFile'),
+      cfgGistToken: document.getElementById('cfgGistToken'),
+      btnToggleGistToken: document.getElementById('btnToggleGistToken'),
+      gistTokenHint: document.getElementById('gistTokenHint'),
       rowCount: document.getElementById('rowCount'),
       rowSearch: document.getElementById('rowSearch'),
       rowList: document.getElementById('rowList'),
@@ -1055,6 +1096,7 @@
       el.btnReload.disabled = !connected;
       el.btnNewRowOpen.disabled = !connected;
       el.btnSaveRow.disabled = !connected || !state.draft;
+      el.btnPushGist.disabled = !connected || state.rows.length === 0;
       el.btnDuplicateRow.disabled = !connected || !state.draft || state.isNewRow;
       el.btnDeleteRow.disabled = !connected || !state.draft || state.isNewRow;
     }
@@ -1307,13 +1349,13 @@
       renderAll();
     }
 
-    async function saveCurrentRow() {
-      if (!state.draft) return;
+    async function saveCurrentRow(silent = false) {
+      if (!state.draft) return false;
       const dtId = el.cfgDatatableId.value.trim();
-      if (!dtId) return;
+      if (!dtId) return false;
 
       el.btnSaveRow.disabled = true;
-      hideFeedback();
+      if (!silent) hideFeedback();
 
       try {
         const body = buildApiPayloadFromDraft(state.draft);
@@ -1338,15 +1380,95 @@
         state.draft = buildDraftFromRow(saved);
         setDirty(false);
         renderAll();
-        showFeedback('Riga "' + saved.key + '" salvata su Genesys Cloud Data Table alle ' + new Date().toLocaleTimeString('it-IT') + '.', 'ok');
+        if (!silent) {
+          showFeedback('Riga "' + saved.key + '" salvata su Genesys Cloud Data Table alle ' + new Date().toLocaleTimeString('it-IT') + '.', 'ok');
+        }
 
         // Hook disponibile per collegare la tua CTA custom (es. push su Gist / Data Action)
         if (typeof window.onDataTableRowSaved === 'function') {
           window.onDataTableRowSaved(saved, state.rows);
         }
+        return true;
       } catch (err) {
         console.error(err);
         showFeedback('Errore salvataggio Data Table: ' + err.message, 'err');
+        return false;
+      } finally {
+        updateAuthUI();
+      }
+    }
+
+    function buildGistMessagesMap(rows) {
+      const out = {};
+      for (const row of rows) {
+        if (!row || row.key === undefined || row.key === null) continue;
+        const k = String(row.key);
+        const entry = {};
+        for (const [col, val] of Object.entries(row)) {
+          if (col.toLowerCase() === 'key') continue;
+          if (col.toLowerCase() === 'expiredate' || col.toLowerCase() === 'startdate') {
+            entry[col] = val ? val : null;
+          } else {
+            entry[col] = val;
+          }
+        }
+        out[k] = entry;
+      }
+      return out;
+    }
+
+    async function pushToGist() {
+      const gistId = el.cfgGistId.value.trim();
+      const gistFile = el.cfgGistFile.value.trim() || 'messages.json';
+      const pat = el.cfgGistToken.value.trim();
+
+      if (!gistId) {
+        showFeedback('Inserisci un Gist ID valido.', 'err');
+        return;
+      }
+      if (!pat) {
+        showFeedback('GitHub PAT mancante: passalo in URL (?gistToken=...) o inseriscilo nel pannello "Destinazione Gist".', 'warn');
+        return;
+      }
+
+      el.btnPushGist.disabled = true;
+      hideFeedback();
+
+      try {
+        let alsoSavedDt = false;
+        if (state.dirty && state.draft) {
+          const ok = await saveCurrentRow(true);
+          if (!ok) return;
+          alsoSavedDt = true;
+        }
+
+        const messagesMap = buildGistMessagesMap(state.rows);
+        const res = await fetch('https://api.github.com/gists/' + encodeURIComponent(gistId), {
+          method: 'PATCH',
+          headers: {
+            'Authorization': 'Bearer ' + pat,
+            'Accept': 'application/vnd.github+json',
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            files: {
+              [gistFile]: {
+                content: JSON.stringify(messagesMap, null, 2)
+              }
+            }
+          })
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.message || ('HTTP ' + res.status));
+        }
+
+        const prefix = alsoSavedDt ? 'Riga salvata su Data Table e ' : '';
+        showFeedback(prefix + 'pubblicate ' + Object.keys(messagesMap).length + ' righe su Gist alle ' + new Date().toLocaleTimeString('it-IT') + '!', 'ok');
+      } catch (err) {
+        console.error(err);
+        showFeedback('Errore push su Gist: ' + err.message, 'err');
       } finally {
         updateAuthUI();
       }
@@ -1678,9 +1800,16 @@
     function initEvents() {
       el.btnConnect.addEventListener('click', openGenesysPopupLogin);
       el.btnReload.addEventListener('click', loadDataTable);
-      el.btnSaveRow.addEventListener('click', saveCurrentRow);
+      el.btnSaveRow.addEventListener('click', () => saveCurrentRow(false));
+      el.btnPushGist.addEventListener('click', pushToGist);
       el.btnDeleteRow.addEventListener('click', deleteCurrentRow);
       el.rowSearch.addEventListener('input', renderRowList);
+
+      el.btnToggleGistToken.addEventListener('click', () => {
+        const isPwd = el.cfgGistToken.type === 'password';
+        el.cfgGistToken.type = isPwd ? 'text' : 'password';
+        el.btnToggleGistToken.textContent = isPwd ? 'Nascondi' : 'Mostra';
+      });
 
       el.fActive.addEventListener('change', () => {
         if (!state.draft) return;
@@ -1820,7 +1949,8 @@
       window.WBAdmin = {
         getState: () => state,
         reload: loadDataTable,
-        save: saveCurrentRow
+        save: saveCurrentRow,
+        pushGist: pushToGist
       };
     }
 
@@ -1831,9 +1961,19 @@
       const qDt = getParamInsensitive('datatableId');
       const qClient = getParamInsensitive('clientId');
       const qRegion = getParamInsensitive('region');
+      const qGistId = getParamInsensitive('gistId');
+      const qGistFile = getParamInsensitive('gistFile');
+      const qGistToken = getParamInsensitive('gistToken') || getParamInsensitive('pat');
+
       if (qDt) el.cfgDatatableId.value = qDt;
       if (qClient) el.cfgClientId.value = qClient;
       if (qRegion) el.cfgRegion.value = qRegion;
+      if (qGistId) el.cfgGistId.value = qGistId;
+      if (qGistFile) el.cfgGistFile.value = qGistFile;
+      if (qGistToken) {
+        el.cfgGistToken.value = qGistToken;
+        el.gistTokenHint.textContent = 'PAT caricato automaticamente dalla URL.';
+      }
 
       initEvents();
       renderThemeSwatches();
