@@ -1234,9 +1234,26 @@
           }
         }
       } else {
-        Object.assign(payload, logical, draft.extras);
+        Object.assign(payload, draft.extras);
+        const refRow = state.rows.find((r) => String(r.key) === String(draft.key)) || state.rows[0];
+        if (refRow && typeof refRow === 'object') {
+          for (const k of Object.keys(refRow)) {
+            const lower = k.toLowerCase();
+            if (lower in Object.fromEntries(Object.entries(logical).map(([lk, lv]) => [lk.toLowerCase(), lv]))) {
+              const match = Object.entries(logical).find(([lk]) => lk.toLowerCase() === lower);
+              if (match) payload[k] = match[1];
+            }
+          }
+        } else {
+          Object.assign(payload, logical);
+        }
       }
       return payload;
+    }
+
+    function hasSchemaField(name) {
+      if (!state.schemaProps) return true;
+      return Boolean(findSchemaPropKey(name));
     }
 
     /* ---------------- Data Table CRUD ---------------- */
@@ -1249,7 +1266,7 @@
 
       try {
         const [meta, rowsRes] = await Promise.all([
-          gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId)),
+          gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '?expand=schema'),
           gcFetch('/api/v2/flows/datatables/' + encodeURIComponent(dtId) + '/rows?showbrief=false&pageSize=100&pageNumber=1')
         ]);
 
@@ -1529,6 +1546,20 @@
       el.fWhenExpired.value = d.whenExpired;
       el.fStartDate.value = d.startDate;
       el.fExpireDate.value = d.expireDate;
+
+      const showInactive = hasSchemaField('whenInactive');
+      const showExpired = hasSchemaField('whenExpired');
+      const showStart = hasSchemaField('startDate');
+      const showExpire = hasSchemaField('expireDate');
+
+      el.fWhenInactive.closest('label.field').classList.toggle('hidden', !showInactive);
+      el.fWhenExpired.closest('label.field').classList.toggle('hidden', !showExpired);
+      el.fWhenInactive.closest('.grid-2').classList.toggle('hidden', !showInactive && !showExpired);
+
+      el.fStartDate.closest('label.field').classList.toggle('hidden', !showStart);
+      el.fExpireDate.closest('label.field').classList.toggle('hidden', !showExpire);
+      el.fStartDate.closest('.grid-2').classList.toggle('hidden', !showStart && !showExpire);
+
       renderExtraFields();
     }
 
