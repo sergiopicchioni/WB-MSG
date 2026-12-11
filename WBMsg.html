@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Genesys Wallboard Message PoC</title>
+  <script src="./shared/gc-auth.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -419,14 +420,22 @@
       return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
     }
 
+    const gcAuth = window.GCAuth.createClient({
+      appKey: 'wbmsg',
+      defaultClientId: CONFIG.genesysClientId,
+      defaultRegion: CONFIG.genesysRegion,
+      defaultScope: CONFIG.oauthScope
+    });
+    const authCfg = gcAuth.getConfig();
+    CONFIG.genesysClientId = authCfg.clientId;
+    CONFIG.genesysRegion = authCfg.region;
+    CONFIG.apiBase = authCfg.apiBase;
+
     function readStoredAuth() {
-      if (!storage) return null;
-      const token = storage.getItem('genesys_token');
-      const expiry = parseInt(storage.getItem('genesys_token_expiry') || '0', 10);
-      if (token && expiry && Date.now() < (expiry - CONFIG.tokenExpiryBufferMs)) {
-        state.token = token;
-        state.tokenExpiry = expiry;
-        return token;
+      const t = gcAuth.getToken();
+      if (t) {
+        state.token = t;
+        return t;
       }
       return null;
     }
@@ -434,11 +443,7 @@
     function clearStoredAuth() {
       state.token = null;
       state.tokenExpiry = 0;
-      if (!storage) return;
-      storage.removeItem('genesys_token');
-      storage.removeItem('genesys_token_expiry');
-      storage.removeItem('pkce_verifier');
-      storage.removeItem('pkce_state');
+      gcAuth.clearToken();
     }
 
     async function fetchWithTimeout(url, options = {}, timeoutMs = CONFIG.fetchTimeoutMs) {
@@ -460,66 +465,17 @@
       if (state.authInProgress) return false;
       state.authInProgress = true;
 
-      if (!storage) {
-        state.authInProgress = false;
-        throw new Error('Session storage non disponibile: PKCE non affidabile in iframe');
+      if (storage) {
+        if (window.location.search) {
+          storage.setItem('pkce_original_search', window.location.search);
+        } else {
+          storage.removeItem('pkce_original_search');
+        }
       }
 
       setStatus('OAuth redirect in corso...');
-      const verifier = generateRandomToken(32);
-      const oauthState = generateRandomToken(16);
-      const challenge = await generateCodeChallenge(verifier);
-
-      storage.setItem('pkce_verifier', verifier);
-      storage.setItem('pkce_state', oauthState);
-      if (window.location.search) {
-        storage.setItem('pkce_original_search', window.location.search);
-      } else {
-        storage.removeItem('pkce_original_search');
-      }
-
-      const url = 'https://login.' + CONFIG.genesysRegion + '/oauth/authorize'
-        + '?response_type=code'
-        + '&client_id=' + encodeURIComponent(CONFIG.genesysClientId)
-        + '&redirect_uri=' + encodeURIComponent(CONFIG.genesysRedirectUri)
-        + '&code_challenge=' + encodeURIComponent(challenge)
-        + '&code_challenge_method=S256'
-        + '&scope=' + encodeURIComponent(CONFIG.oauthScope)
-        + '&state=' + encodeURIComponent(oauthState);
-
-      window.location.href = url;
+      await gcAuth.loginWithRedirect();
       return true;
-    }
-
-    async function exchangeCodeForToken(code) {
-      if (!storage) throw new Error('Session storage non disponibile');
-      const verifier = storage.getItem('pkce_verifier');
-      if (!verifier) throw new Error('PKCE verifier mancante');
-
-      const res = await fetchWithTimeout('https://login.' + CONFIG.genesysRegion + '/oauth/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'authorization_code',
-          code,
-          redirect_uri: CONFIG.genesysRedirectUri,
-          client_id: CONFIG.genesysClientId,
-          code_verifier: verifier
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.access_token) {
-        throw new Error(data.error_description || data.message || 'Token non ricevuto');
-      }
-
-      state.token = data.access_token;
-      state.tokenExpiry = Date.now() + ((data.expires_in || 86400) * 1000);
-      storage.setItem('genesys_token', state.token);
-      storage.setItem('genesys_token_expiry', String(state.tokenExpiry));
-      storage.removeItem('pkce_verifier');
-      storage.removeItem('pkce_state');
-      return state.token;
     }
 
     function restoreCleanUrl() {
@@ -540,32 +496,18 @@
     }
 
     async function ensureAuth() {
-      const params = new URLSearchParams(window.location.search);
-      const oauthError = params.get('error');
-      if (oauthError) {
-        const desc = params.get('error_description') || oauthError;
+      const cb = await gcAuth.handleCallback();
+      if (cb.handled) {
         restoreCleanUrl();
-        const err = new Error('Errore OAuth: ' + desc);
-        err.fatalAuth = true;
-        throw err;
-      }
-
-      const code = params.get('code');
-      if (code) {
-        const returnedState = params.get('state');
-        const expectedState = storage ? storage.getItem('pkce_state') : null;
-        if (expectedState && returnedState !== expectedState) {
-          clearStoredAuth();
-          restoreCleanUrl();
-          const err = new Error('OAuth state non valido (possibile CSRF)');
+        if (cb.error) {
+          const err = new Error('Errore OAuth: ' + cb.error);
           err.fatalAuth = true;
           throw err;
         }
-
-        setStatus('Exchange token...');
-        await exchangeCodeForToken(code);
-        restoreCleanUrl();
-        return state.token;
+        if (cb.token) {
+          state.token = cb.token;
+          return state.token;
+        }
       }
 
       const token = readStoredAuth();

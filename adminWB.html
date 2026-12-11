@@ -4,22 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Genesys Wallboard · Data Table Admin</title>
+  <link rel="stylesheet" href="./shared/gc-theme.css" />
+  <script src="./shared/gc-auth.js"></script>
   <style>
     :root {
-      --bg: #090e1a;
-      --surface: #111827;
-      --surface-2: #1a2436;
-      --surface-3: #223049;
-      --border: #2b3952;
-      --border-strong: #3b4d6e;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-2: #0ea5e9;
-      --success: #22c55e;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-2: #f1f5f9;
+      --surface-3: #e2e8f0;
+      --border: #e5e7eb;
+      --border-strong: #cbd5e1;
+      --text: #111827;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-2: #1e40af;
+      --success: #10b981;
       --warning: #f59e0b;
       --danger: #ef4444;
-      --radius: 12px;
+      --radius: 10px;
 
       /* Wallboard theme palette (matches WBMsg.html) */
       --wb-dark-bg: #020617;    --wb-dark-text: #f8fafc;
@@ -924,118 +926,35 @@
       return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
     }
 
-    /* ---------------- Popup OAuth PKCE Handler ---------------- */
+    const gcAuth = window.GCAuth.createClient({
+      appKey: 'adminwb',
+      defaultClientId: '3f58b8d4-f9e5-4107-a51b-84f8cc913af3',
+      defaultRegion: 'mypurecloud.ie',
+      defaultScope: 'architect'
+    });
+
+    /* ---------------- Popup OAuth PKCE Handler (via shared GCAuth) ---------------- */
     async function handlePopupModeIfNeeded() {
-      const sp = new URLSearchParams(window.location.search);
-      const isAuthPopup = sp.get('authPopup') === '1';
-      const code = sp.get('code');
-      const oauthError = sp.get('error');
-
-      if (!isAuthPopup && !code && !oauthError) return false;
-
-      el.appRoot.classList.add('hidden');
-      el.popupSplash.classList.remove('hidden');
-
-      const storage = safeSession();
-      if (!storage) {
-        el.popupStatus.textContent = 'Errore: sessionStorage non disponibile nella finestra di login.';
-        return true;
-      }
-
-      if (oauthError) {
-        const msg = sp.get('error_description') || oauthError;
-        el.popupStatus.textContent = 'Errore OAuth: ' + msg;
-        sendAuthResultToOpener({ type: AUTH_MSG_TYPE, error: msg });
-        return true;
-      }
-
-      if (code) {
-        el.popupStatus.textContent = 'Scambio codice OAuth con token...';
-        try {
-          const expectedState = storage.getItem('gc_adm_state');
-          const returnedState = sp.get('state');
-          if (expectedState && returnedState !== expectedState) {
-            throw new Error('OAuth state non valido');
-          }
-
-          const verifier = storage.getItem('gc_adm_verifier');
-          const region = storage.getItem('gc_adm_region') || 'mypurecloud.ie';
-          const clientId = storage.getItem('gc_adm_client_id') || el.cfgClientId.value.trim();
-          if (!verifier) throw new Error('PKCE verifier mancante');
-
-          const res = await fetch('https://login.' + region + '/oauth/token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-              grant_type: 'authorization_code',
-              code,
-              redirect_uri: redirectUriBase(),
-              client_id: clientId,
-              code_verifier: verifier
-            })
-          });
-
-          const data = await res.json();
-          if (!res.ok || !data.access_token) {
-            throw new Error(data.error_description || data.message || 'Token non ricevuto');
-          }
-
-          storage.removeItem('gc_adm_verifier');
-          storage.removeItem('gc_adm_state');
-
-          el.popupStatus.textContent = 'Autenticazione completata! Chiusura finestra...';
-          sendAuthResultToOpener({
-            type: AUTH_MSG_TYPE,
-            token: data.access_token,
-            expiresIn: data.expires_in || 86400
-          });
-          setTimeout(() => window.close(), 250);
-        } catch (err) {
-          el.popupStatus.textContent = 'Errore: ' + err.message;
-          sendAuthResultToOpener({ type: AUTH_MSG_TYPE, error: err.message });
+      const cb = await gcAuth.handleCallback();
+      if (cb.handled) {
+        if (cb.isPopup) {
+          el.appRoot.classList.add('hidden');
+          el.popupSplash.classList.remove('hidden');
+          el.popupStatus.textContent = cb.error
+            ? ('Errore OAuth: ' + cb.error)
+            : 'Autenticazione completata! Chiusura finestra...';
+          return true;
         }
-        return true;
+        if (cb.error) {
+          showFeedback('Errore OAuth: ' + cb.error, 'err');
+        } else if (cb.token) {
+          applyAuthToken(cb.token, 86400);
+        }
       }
-
-      // Initial popup entry: redirect to Genesys authorize
-      const region = sp.get('region') || 'mypurecloud.ie';
-      const clientId = sp.get('clientId') || el.cfgClientId.value.trim();
-      const verifier = randomToken(32);
-      const oauthState = randomToken(16);
-      const challenge = await sha256Challenge(verifier);
-
-      storage.setItem('gc_adm_verifier', verifier);
-      storage.setItem('gc_adm_state', oauthState);
-      storage.setItem('gc_adm_region', region);
-      storage.setItem('gc_adm_client_id', clientId);
-
-      const authUrl = 'https://login.' + region + '/oauth/authorize'
-        + '?response_type=code'
-        + '&client_id=' + encodeURIComponent(clientId)
-        + '&redirect_uri=' + encodeURIComponent(redirectUriBase())
-        + '&code_challenge=' + encodeURIComponent(challenge)
-        + '&code_challenge_method=S256'
-        + '&scope=' + encodeURIComponent('architect')
-        + '&state=' + encodeURIComponent(oauthState);
-
-      window.location.href = authUrl;
-      return true;
+      return false;
     }
 
-    function sendAuthResultToOpener(payload) {
-      try {
-        if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(payload, window.location.origin);
-        }
-      } catch (e) { /* ignore */ }
-      try {
-        const ch = new BroadcastChannel(AUTH_CHANNEL_NAME);
-        ch.postMessage(payload);
-        ch.close();
-      } catch (e) { /* ignore */ }
-    }
-
-    function openGenesysPopupLogin() {
+    async function openGenesysPopupLogin() {
       const region = el.cfgRegion.value;
       const clientId = el.cfgClientId.value.trim();
       if (!clientId) {
@@ -1043,44 +962,28 @@
         return;
       }
 
-      const url = new URL(redirectUriBase());
-      url.searchParams.set('authPopup', '1');
-      url.searchParams.set('region', region);
-      url.searchParams.set('clientId', clientId);
-
-      const popup = window.open(
-        url.toString(),
-        'gc_pkce_login',
-        'width=520,height=680,menubar=no,toolbar=no,location=yes,status=no'
-      );
-
-      if (!popup) {
-        showFeedback('Popup bloccata dal browser: consenti i popup per questo sito e riprova.', 'warn');
-        return;
+      gcAuth.setConfig({ clientId, region });
+      try {
+        showFeedback('Finestra di login Genesys aperta: completa l’accesso nella popup.', 'ok');
+        const token = await gcAuth.loginWithPopup();
+        applyAuthToken(token, 86400);
+      } catch (err) {
+        showFeedback('Errore login Genesys: ' + err.message, 'warn');
       }
-      showFeedback('Finestra di login Genesys aperta: completa l’accesso nella popup.', 'ok');
     }
 
     function applyAuthToken(token, expiresIn) {
       state.token = token;
       state.tokenExpiry = Date.now() + ((expiresIn || 86400) * 1000);
-      const storage = safeSession();
-      if (storage) {
-        storage.setItem('gc_adm_token', state.token);
-        storage.setItem('gc_adm_token_expiry', String(state.tokenExpiry));
-      }
       updateAuthUI();
       loadDataTable();
     }
 
     function restoreSessionTokenIfValid() {
-      const storage = safeSession();
-      if (!storage) return false;
-      const token = storage.getItem('gc_adm_token');
-      const expiry = parseInt(storage.getItem('gc_adm_token_expiry') || '0', 10);
-      if (token && expiry && Date.now() < (expiry - 60000)) {
+      const token = gcAuth.getToken();
+      if (token) {
         state.token = token;
-        state.tokenExpiry = expiry;
+        state.tokenExpiry = Date.now() + 3600 * 1000;
         updateAuthUI();
         return true;
       }
@@ -1957,6 +1860,10 @@
     async function bootstrap() {
       const handledPopup = await handlePopupModeIfNeeded();
       if (handledPopup) return;
+
+      const cfg = gcAuth.getConfig();
+      if (cfg.clientId) el.cfgClientId.value = cfg.clientId;
+      if (cfg.region) el.cfgRegion.value = cfg.region;
 
       const qDt = getParamInsensitive('datatableId');
       const qClient = getParamInsensitive('clientId');
