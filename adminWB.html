@@ -1888,6 +1888,14 @@
         loadDataTable();
       } else {
         updateAuthUI();
+        if (gcAuth.isInsideIframe()) {
+          const auto = await gcAuth.autoLoginIfIframe();
+          if (auto.token) {
+            applyAuthToken(auto.token, 86400);
+          } else if (auto.error) {
+            showFeedback('Auto-login popup: ' + auto.error, 'warn');
+          }
+        }
       }
     }
 

@@ -465,6 +465,19 @@
       if (state.authInProgress) return false;
       state.authInProgress = true;
 
+      if (gcAuth.isInsideIframe()) {
+        setStatus('Auto-login OAuth popup in corso...');
+        try {
+          const token = await gcAuth.loginWithPopup();
+          state.token = token;
+          state.authInProgress = false;
+          return true;
+        } catch (err) {
+          state.authInProgress = false;
+          throw err;
+        }
+      }
+
       if (storage) {
         if (window.location.search) {
           storage.setItem('pkce_original_search', window.location.search);
